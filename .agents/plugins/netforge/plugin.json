@@ -1,0 +1,6 @@
+{
+  "name": "netforge",
+  "description": "Isolated project-local Net Forge MCP server for evaluation",
+  "repository": "https://github.com/netnetdev/net-forge",
+  "homepage": "https://forge.netnet.capital/docs/agents"
+}

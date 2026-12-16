@@ -1,0 +1,177 @@
+import Phaser from "phaser";
+import { api } from "../net/ApiClient";
+import { matchSocket } from "../net/MatchSocket";
+import { auctionSocket } from "../net/AuctionSocket";
+import { COLORS, HEX } from "../theme";
+import { drawOmnitrixDial, makeButton } from "../ui/UiHelpers";
+import { sound } from "../audio/SoundManager";
+import { BackgroundFx } from "../vfx/BackgroundFx";
+import { VfxEngine } from "../vfx/VfxEngine";
+
+export class MenuScene extends Phaser.Scene {
+  private statusText!: Phaser.GameObjects.Text;
+
+  constructor() {
+    super("MenuScene");
+  }
+
+  create(): void {
+    this.cameras.main.setBackgroundColor(COLORS.ALIEN_BLACK);
+    BackgroundFx.attach(this, COLORS.OMNITRIX_GREEN);
+
+    if (!sound.reducedMotion) {
+      VfxEngine.ensureTextures(this);
+      const heroParticles = this.add.particles(0, 0, "vfx_spark_dot", {
+        x: { min: 30, max: 1250 },
+        y: { min: 700, max: 735 },
+        speedY: { min: -75, max: -32 },
+        speedX: { min: -12, max: 12 },
+        scale: { start: 0.36, end: 0.06 },
+        alpha: { start: 0.55, end: 0 },
+        lifespan: { min: 6500, max: 11000 },
+        frequency: 85,
+        tint: [COLORS.OMNITRIX_GREEN, COLORS.ENERGY_GLOW],
+        blendMode: Phaser.BlendModes.ADD,
+      });
+      heroParticles.setDepth(-16);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+        if (heroParticles.scene) heroParticles.destroy();
+      });
+    }
+
+    const pulseRing = this.add.circle(640, 175, 96, COLORS.OMNITRIX_GREEN, 0.08);
+    pulseRing.setStrokeStyle(2, COLORS.ENERGY_GLOW, 0.45);
+    if (!sound.reducedMotion) {
+      this.tweens.add({
+        targets: pulseRing,
+        scaleX: { from: 0.95, to: 1.15 },
+        scaleY: { from: 0.95, to: 1.15 },
+        alpha: { from: 0.4, to: 0.08 },
+        duration: 1600,
+        yoyo: true,
+        repeat: -1,
+      });
+    }
+
+    drawOmnitrixDial(this, 640, 175, 86);
+    if (this.textures.exists("vfx_omnitrix_ring")) {
+      const ring3d = this.add.image(640, 175, "vfx_omnitrix_ring");
+      ring3d.setDisplaySize(210, 210);
+      if (!sound.reducedMotion) {
+        this.tweens.add({ targets: ring3d, angle: -360, duration: 24000, repeat: -1, ease: "Linear" });
+      }
+    }
+    VfxEngine.emitShockwave(this, 640, 175, COLORS.OMNITRIX_GREEN, 180);
+
+    this.add
+      .text(640, 292, "BEN 10: ALIEN DRAFT BATTLE", {
+        fontFamily: "Segoe UI, sans-serif",
+        fontSize: "36px",
+        fontStyle: "bold",
+        color: HEX.PLATINUM_WHITE,
+      })
+      .setOrigin(0.5);
+
+    this.add
+      .text(640, 328, "2-PLAYER CATEGORY DRAFT ARENA", {
+        fontFamily: "Segoe UI, sans-serif",
+        fontSize: "14px",
+        color: HEX.OMNITRIX_GREEN,
+        letterSpacing: 3,
+      })
+      .setOrigin(0.5);
+
+    this.statusText = this.add
+      .text(640, 675, "", {
+        fontFamily: "Segoe UI, sans-serif",
+        fontSize: "15px",
+        color: HEX.ENERGY_GLOW,
+      })
+      .setOrigin(0.5);
+
+    makeButton(this, 475, 390, 290, 48, "CREATE ROOM (PLAY ONLINE)", () => this.handleCreateRoom(), true);
+    makeButton(this, 475, 450, 290, 44, "JOIN ROOM BY CODE", () => this.handleJoinPrompt());
+    makeButton(this, 805, 390, 290, 48, "AUCTION MODE (CREATE)", () => this.handleCreateAuctionRoom(), true);
+    makeButton(this, 805, 450, 290, 44, "JOIN AUCTION ROOM", () => this.handleJoinAuctionPrompt());
+    makeButton(this, 485, 512, 145, 42, "COLLECTION", () => this.scene.start("CollectionScene"));
+    makeButton(this, 640, 512, 145, 42, "HISTORY", () => this.scene.start("HistoryScene"));
+    makeButton(this, 795, 512, 145, 42, "HOW TO PLAY", () => this.scene.start("HowToPlayScene"));
+    makeButton(this, 640, 570, 300, 40, "SETTINGS", () => this.scene.start("SettingsScene"));
+
+    // Auto-join if ?room=CODE or ?auction=CODE is present in URL
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = params.get("room");
+    const auctionCode = params.get("auction");
+    if (auctionCode) {
+      this.handleJoinAuctionCode(auctionCode);
+    } else if (inviteCode) {
+      this.handleJoinCode(inviteCode);
+    }
+  }
+
+  private async handleCreateRoom(): Promise<void> {
+    const name = window.prompt("Enter your display name:", "Ben Tennyson")?.trim() || "Ben Tennyson";
+    this.statusText.setText("Creating room...");
+    try {
+      const res = await api.createRoom(name, 30);
+      matchSocket.connect(res.roomCode, res.playerId, res.playerToken);
+      this.scene.start("LobbyScene");
+    } catch (e) {
+      this.statusText.setColor(HEX.DANGER).setText(`Failed: ${(e as Error).message}`);
+    }
+  }
+
+  private handleJoinPrompt(): void {
+    const code = window.prompt("Enter 8-character Room Code:")?.trim();
+    if (!code) return;
+    this.handleJoinCode(code);
+  }
+
+  private async handleJoinCode(code: string): Promise<void> {
+    sound.unlock();
+    const name = window.prompt("Enter your display name:", "Kevin Levin")?.trim() || "Kevin Levin";
+    this.statusText.setColor(HEX.ENERGY_GLOW).setText(`Joining room ${code.toUpperCase()}...`);
+    try {
+      const res = await api.joinRoom(code, name);
+      matchSocket.connect(res.roomCode, res.playerId, res.playerToken);
+      this.scene.start("LobbyScene");
+    } catch (e) {
+      this.statusText.setColor(HEX.DANGER).setText(`Join failed: ${(e as Error).message}`);
+    }
+  }
+
+  private async handleCreateAuctionRoom(): Promise<void> {
+    sound.unlock();
+    const name = window.prompt("Enter your display name:", "Ben Tennyson")?.trim() || "Ben Tennyson";
+    const maxRaw = window.prompt("Max players (2 to 8):", "8")?.trim() || "8";
+    const parsed = Number.parseInt(maxRaw, 10);
+    const maxPlayers = Number.isFinite(parsed) ? Math.max(2, Math.min(8, parsed)) : 8;
+    this.statusText.setColor(HEX.ENERGY_GLOW).setText("Creating Auction room...");
+    try {
+      const res = await api.createAuctionRoom(name, maxPlayers);
+      auctionSocket.connect(res.roomCode, res.playerId, res.playerToken);
+      this.scene.start("AuctionLobbyScene");
+    } catch (e) {
+      this.statusText.setColor(HEX.DANGER).setText(`Auction failed: ${(e as Error).message}`);
+    }
+  }
+
+  private handleJoinAuctionPrompt(): void {
+    const code = window.prompt("Enter 8-character Auction Room Code:")?.trim();
+    if (!code) return;
+    this.handleJoinAuctionCode(code);
+  }
+
+  private async handleJoinAuctionCode(code: string): Promise<void> {
+    sound.unlock();
+    const name = window.prompt("Enter your display name:", "Kevin Levin")?.trim() || "Kevin Levin";
+    this.statusText.setColor(HEX.ENERGY_GLOW).setText(`Joining auction ${code.toUpperCase()}...`);
+    try {
+      const res = await api.joinAuctionRoom(code, name);
+      auctionSocket.connect(res.roomCode, res.playerId, res.playerToken);
+      this.scene.start("AuctionLobbyScene");
+    } catch (e) {
+      this.statusText.setColor(HEX.DANGER).setText(`Join auction failed: ${(e as Error).message}`);
+    }
+  }
+}

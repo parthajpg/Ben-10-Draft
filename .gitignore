@@ -1,0 +1,19 @@
+# Java / Maven
+backend/target/
+*.log
+
+# Node / Vite
+client/node_modules/
+client/dist/
+.env
+.env.*
+!.env.example
+
+# Runtime uploads & test artifacts
+uploads/
+backend/uploads/
+.playwright-mcp/
+*.png
+!client/public/**/*.png
+!client/src/**/*.png
+!downloaded-images/**/*.png

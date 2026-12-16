@@ -1,0 +1,14 @@
+package com.ben10draft.auction;
+
+public enum AuctionState {
+    WAITING_FOR_PLAYERS,
+    AUCTION_READY,
+    AUCTION_ACTIVE,
+    AUCTION_COMPLETED,
+    LINEUP_PLACEMENT,
+    LINEUPS_LOCKED,
+    BATTLE_JUDGING,
+    RESULTS_READY,
+    MATCH_COMPLETED,
+    CANCELLED
+}

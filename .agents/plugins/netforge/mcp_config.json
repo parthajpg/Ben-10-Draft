@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "netforge": {
+      "command": "cmd.exe",
+      "args": [
+        "/d",
+        "/c",
+        "npx",
+        "-y",
+        "@netforge/mcp"
+      ]
+    }
+  }
+}
