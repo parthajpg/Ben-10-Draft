@@ -6,6 +6,8 @@ import com.ben10draft.common.MatchState;
 import com.ben10draft.draft.DraftEngine;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -30,10 +32,12 @@ public class Room {
     public final String roomCode;
     public final String matchId;
     public final int turnTimeoutSeconds;
+    public final int maxPlayers;
     public final Instant createdAt = Instant.now();
     public volatile Instant expiresAt;
 
     public volatile MatchState state = MatchState.WAITING_FOR_PLAYERS;
+    public final List<PlayerSlot> players = new ArrayList<>();
     public volatile PlayerSlot player1;
     public volatile PlayerSlot player2;
     public volatile DraftEngine draftEngine;
@@ -42,17 +46,24 @@ public class Room {
     public final Map<String, Boolean> rematchVotes = new ConcurrentHashMap<>();
 
     public Room(String roomCode, String matchId, int turnTimeoutSeconds, PlayerSlot owner) {
+        this(roomCode, matchId, turnTimeoutSeconds, owner, 8);
+    }
+
+    public Room(String roomCode, String matchId, int turnTimeoutSeconds, PlayerSlot owner, int maxPlayers) {
         this.roomCode = roomCode;
         this.matchId = matchId;
         this.turnTimeoutSeconds = turnTimeoutSeconds;
+        this.maxPlayers = Math.max(2, Math.min(8, maxPlayers));
+        this.players.add(owner);
         this.player1 = owner;
         this.expiresAt = Instant.now().plusSeconds(3600);
     }
 
     public PlayerSlot findByToken(String token) {
         if (token == null) return null;
-        if (player1 != null && token.equals(player1.playerToken)) return player1;
-        if (player2 != null && token.equals(player2.playerToken)) return player2;
+        for (PlayerSlot p : players) {
+            if (token.equals(p.playerToken)) return p;
+        }
         return null;
     }
 
@@ -64,9 +75,11 @@ public class Room {
         if (draftEngine == null || !isRevealable()) {
             return Map.of();
         }
-        String oppId = (player1 != null && viewerPlayerId.equals(player1.playerId))
-            ? (player2 != null ? player2.playerId : null)
-            : (player1 != null ? player1.playerId : null);
-        return oppId == null ? Map.of() : draftEngine.getPlacementsForReveal(oppId);
+        for (PlayerSlot p : players) {
+            if (!p.playerId.equals(viewerPlayerId)) {
+                return draftEngine.getPlacementsForReveal(p.playerId);
+            }
+        }
+        return Map.of();
     }
 }

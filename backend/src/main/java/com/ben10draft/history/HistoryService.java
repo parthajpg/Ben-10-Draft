@@ -42,14 +42,21 @@ public class HistoryService {
     }
 
     public void recordMatch(Room room, BattleCalculator.BattleOutcome outcome) {
-        String p1Name = room.player1 != null ? room.player1.displayName : "Player 1";
-        String p2Name = room.player2 != null ? room.player2.displayName : "Player 2";
+        if (room.players.isEmpty()) return;
+        String p1Name = room.players.get(0).displayName;
+        String p2Name = room.players.size() > 1 ? room.players.get(1).displayName : "Opponent";
         String winnerName = null;
         if (!outcome.draw() && outcome.winnerPlayerId() != null) {
-            winnerName = room.player1 != null && outcome.winnerPlayerId().equals(room.player1.playerId)
-                ? p1Name : p2Name;
+            for (Room.PlayerSlot p : room.players) {
+                if (outcome.winnerPlayerId().equals(p.playerId)) {
+                    winnerName = p.displayName;
+                    break;
+                }
+            }
         }
-        String summary = p1Name + " (" + outcome.player1TotalPoints() + ") vs " + p2Name + " (" + outcome.player2TotalPoints() + ")";
+        String summary = room.players.stream()
+            .map(p -> p.displayName + " (" + outcome.playerPoints().getOrDefault(p.playerId, 0.0) + ")")
+            .collect(Collectors.joining(" vs "));
 
         MatchHistoryEntity e = new MatchHistoryEntity();
         e.setMatchId(room.matchId);
@@ -64,27 +71,16 @@ public class HistoryService {
         e.setDraw(outcome.draw());
         MatchHistoryEntity saved = historyRepo.save(e);
 
-        if (room.player1 != null) {
-            boolean p1Won = !outcome.draw() && room.player1.playerId.equals(outcome.winnerPlayerId());
-            if (room.player1.profileId != null && !room.player1.profileId.isBlank()) {
+        for (Room.PlayerSlot p : room.players) {
+            boolean won = !outcome.draw() && p.playerId.equals(outcome.winnerPlayerId());
+            if (p.profileId != null && !p.profileId.isBlank()) {
                 MatchHistoryParticipantEntity part = new MatchHistoryParticipantEntity();
                 part.setHistoryId(saved.getId());
-                part.setProfileId(room.player1.profileId);
-                part.setWon(p1Won);
+                part.setProfileId(p.profileId);
+                part.setWon(won);
                 participantRepo.save(part);
             }
-            playerService.awardMatchOutcome(room.player1.profileId, p1Name, "DRAFT", room.matchId, p1Won, outcome.draw());
-        }
-        if (room.player2 != null) {
-            boolean p2Won = !outcome.draw() && room.player2.playerId.equals(outcome.winnerPlayerId());
-            if (room.player2.profileId != null && !room.player2.profileId.isBlank()) {
-                MatchHistoryParticipantEntity part = new MatchHistoryParticipantEntity();
-                part.setHistoryId(saved.getId());
-                part.setProfileId(room.player2.profileId);
-                part.setWon(p2Won);
-                participantRepo.save(part);
-            }
-            playerService.awardMatchOutcome(room.player2.profileId, p2Name, "DRAFT", room.matchId, p2Won, outcome.draw());
+            playerService.awardMatchOutcome(p.profileId, p.displayName, "DRAFT", room.matchId, won, outcome.draw());
         }
     }
 

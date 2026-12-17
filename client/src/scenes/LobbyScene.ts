@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { matchSocket } from "../net/MatchSocket";
+import { clearActiveSession } from "../net/ActiveSession";
 import { COLORS, HEX } from "../theme";
 import { makeButton } from "../ui/UiHelpers";
 import { RoomSnapshot } from "../types";
@@ -7,8 +8,7 @@ import { BackgroundFx } from "../vfx/BackgroundFx";
 
 export class LobbyScene extends Phaser.Scene {
   private roomText!: Phaser.GameObjects.Text;
-  private p1Text!: Phaser.GameObjects.Text;
-  private p2Text!: Phaser.GameObjects.Text;
+  private playersContainer!: Phaser.GameObjects.Container;
   private infoText!: Phaser.GameObjects.Text;
   private startBtn!: Phaser.GameObjects.Container;
   private unsubMsg?: () => void;
@@ -48,27 +48,7 @@ export class LobbyScene extends Phaser.Scene {
       this.infoText.setColor(HEX.OMNITRIX_GREEN).setText(`Copied: ${url}`);
     });
 
-    // Player cards
-    this.add.rectangle(390, 320, 420, 180, COLORS.PANEL_BG).setStrokeStyle(2, COLORS.OMNITRIX_GREEN);
-    this.add.rectangle(890, 320, 420, 180, COLORS.PANEL_BG).setStrokeStyle(2, COLORS.METALLIC_SHADOW);
-
-    this.p1Text = this.add
-      .text(390, 320, "Waiting for Player 1...", {
-        fontFamily: "Segoe UI, sans-serif",
-        fontSize: "19px",
-        align: "center",
-        color: HEX.PLATINUM_WHITE,
-      })
-      .setOrigin(0.5);
-
-    this.p2Text = this.add
-      .text(890, 320, "Waiting for Player 2 to join...", {
-        fontFamily: "Segoe UI, sans-serif",
-        fontSize: "19px",
-        align: "center",
-        color: HEX.MUTED,
-      })
-      .setOrigin(0.5);
+    this.playersContainer = this.add.container(0, 0);
 
     makeButton(this, 480, 480, 240, 48, "TOGGLE READY", () => {
       this.myReady = !this.myReady;
@@ -88,6 +68,7 @@ export class LobbyScene extends Phaser.Scene {
     this.startBtn.setVisible(false);
 
     makeButton(this, 640, 560, 200, 40, "LEAVE LOBBY", () => {
+      clearActiveSession();
       matchSocket.disconnect();
       this.scene.start("MenuScene");
     });
@@ -129,27 +110,47 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   private renderRoom(room: RoomSnapshot): void {
-    this.roomText.setText(`ROOM CODE: ${room.roomCode}`);
-    const p1 = room.players[0];
-    const p2 = room.players[1];
+    const maxP = room.maxPlayers ?? 8;
+    this.roomText.setText(`ROOM CODE: ${room.roomCode}  •  PLAYERS (${room.players.length}/${maxP})`);
+    this.playersContainer.removeAll(true);
 
-    if (p1) {
-      this.p1Text.setText(
-        `PLAYER 1 (HOST)\n${p1.displayName}\n${p1.connected ? "ONLINE" : "OFFLINE"} • ${p1.ready ? "READY" : "NOT READY"}`
-      );
-    }
-    if (p2) {
-      this.p2Text
-        .setColor(HEX.PLATINUM_WHITE)
-        .setText(
-          `PLAYER 2\n${p2.displayName}\n${p2.connected ? "ONLINE" : "OFFLINE"} • ${p2.ready ? "READY" : "NOT READY"}`
-        );
-    } else {
-      this.p2Text.setColor(HEX.MUTED).setText("Waiting for Player 2 to join...");
+    const cols = 4;
+    const cardW = 260;
+    const cardH = 96;
+    const gapX = 20;
+    const gapY = 16;
+    const startX = 640 - ((cols - 1) * (cardW + gapX)) / 2;
+    const startY = 270;
+
+    for (let i = 0; i < maxP; i++) {
+      const p = room.players[i];
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = startX + col * (cardW + gapX);
+      const y = startY + row * (cardH + gapY);
+
+      const border = p
+        ? p.ready
+          ? COLORS.OMNITRIX_GREEN
+          : COLORS.ENERGY_GLOW
+        : COLORS.METALLIC_SHADOW;
+      const box = this.add.rectangle(x, y, cardW, cardH, COLORS.PANEL_BG, 0.92).setStrokeStyle(2, border);
+      const label = p
+        ? `PLAYER ${i + 1}${i === 0 ? " (HOST)" : ""}\n${p.displayName}\n${p.connected ? "ONLINE" : "OFFLINE"} • ${p.ready ? "READY" : "NOT READY"}`
+        : `SLOT ${i + 1}\nWaiting for player...`;
+      const txt = this.add
+        .text(x, y, label, {
+          fontFamily: "Segoe UI, sans-serif",
+          fontSize: "14px",
+          align: "center",
+          color: p ? HEX.PLATINUM_WHITE : HEX.MUTED,
+        })
+        .setOrigin(0.5);
+      this.playersContainer.add([box, txt]);
     }
 
-    const bothReady = Boolean(p1?.ready && p2?.ready);
-    this.startBtn.setVisible(room.isOwner && bothReady);
+    const allReady = room.players.length >= 2 && room.players.every((p) => p.ready);
+    this.startBtn.setVisible(room.isOwner && allReady);
   }
 
   shutdown(): void {

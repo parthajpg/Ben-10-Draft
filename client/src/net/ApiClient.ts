@@ -70,10 +70,10 @@ export const api = {
       `/api/players/${encodeURIComponent(profileId)}`
     ),
   getLeaderboard: () => requestJson<PlayerProfileDto[]>("/api/players/leaderboard"),
-  createRoom: (displayName: string, turnTimeoutSeconds = 30) =>
+  createRoom: (displayName: string, turnTimeoutSeconds = 30, maxPlayers = 8) =>
     requestJson<RoomJoinResult>("/api/rooms", {
       method: "POST",
-      body: JSON.stringify({ displayName, turnTimeoutSeconds, profileId: storedProfileId() }),
+      body: JSON.stringify({ displayName, turnTimeoutSeconds, maxPlayers, profileId: storedProfileId() }),
     }),
   joinRoom: (roomCode: string, displayName: string) =>
     requestJson<RoomJoinResult>(`/api/rooms/${encodeURIComponent(roomCode.trim().toUpperCase())}/join`, {

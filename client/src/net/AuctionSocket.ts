@@ -1,4 +1,5 @@
 import { AlienDto } from "../types";
+import { saveActiveSession } from "./ActiveSession";
 
 export type AuctionSlotKey = "S1" | "S2" | "S3" | "S4" | "S5";
 
@@ -97,6 +98,7 @@ class AuctionSocket {
     this.roomCode = roomCode;
     this.playerId = playerId;
     this.playerToken = playerToken;
+    saveActiveSession({ mode: "AUCTION", roomCode, playerId, playerToken });
 
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsBase = import.meta.env.VITE_WS_BASE ?? `${proto}//${window.location.host}`;

@@ -57,7 +57,7 @@ export class DraftScene extends Phaser.Scene {
       })
       .setOrigin(1, 0);
 
-    this.add.text(36, 92, "SHARED ALIEN POOL (12) — CLICK AN ALIEN, THEN A CATEGORY SLOT", {
+    this.add.text(36, 92, "SHARED ALIEN POOL — CLICK AN ALIEN, THEN A CATEGORY SLOT", {
       fontFamily: "Segoe UI, sans-serif",
       fontSize: "13px",
       fontStyle: "bold",
@@ -138,46 +138,54 @@ export class DraftScene extends Phaser.Scene {
 
     this.deadlineEpochMs = draft.turnDeadlineEpochMs;
     const isMyTurn = draft.currentTurnPlayerId === room.youPlayerId;
+    const totalPicks = Math.max(12, room.players.length * 6);
+    const activePlayerName =
+      room.players.find((p) => p.playerId === draft.currentTurnPlayerId)?.displayName ?? "OPPONENT";
 
     if (draft.draftComplete) {
       this.turnBanner
         .setColor(HEX.ENERGY_GLOW)
-        .setText(draft.myLocked ? "LINEUP LOCKED — WAITING FOR OPPONENT" : "DRAFT COMPLETE — LOCK YOUR LINEUP!");
+        .setText(draft.myLocked ? "LINEUP LOCKED — WAITING FOR PLAYERS" : "DRAFT COMPLETE — LOCK YOUR LINEUP!");
       this.lockBtn.setVisible(!draft.myLocked);
     } else if (isMyTurn) {
       this.turnBanner
         .setColor(HEX.ENERGY_GLOW)
-        .setText(`YOUR TURN (PICK ${draft.turnNumber}/12)`);
+        .setText(`YOUR TURN (PICK ${draft.turnNumber}/${totalPicks})`);
       this.lockBtn.setVisible(false);
     } else {
       this.turnBanner
         .setColor(HEX.MUTED)
-        .setText(`OPPONENT'S TURN (PICK ${draft.turnNumber}/12)`);
+        .setText(`${activePlayerName.toUpperCase()}'S TURN (PICK ${draft.turnNumber}/${totalPicks})`);
       this.lockBtn.setVisible(false);
     }
 
-    this.oppCountText.setText(`OPPONENT SLOTS: ${draft.opponentFilledCount}/6 (HIDDEN)`);
+    this.oppCountText.setText(
+      `PLAYERS: ${room.players.length}  |  OPPONENT MAX SLOTS: ${draft.opponentFilledCount}/6 (HIDDEN)`
+    );
     this.errorText.setText("");
 
-    this.renderPool(draft.pool, draft.alienOwners, room.youPlayerId, isMyTurn && !draft.draftComplete);
+    this.renderPool(draft.pool, draft.alienOwners, room, isMyTurn && !draft.draftComplete);
     this.renderSlots(draft.pool, draft.myPlacements, isMyTurn && !draft.draftComplete);
   }
 
   private renderPool(
     pool: AlienDto[],
     owners: Record<string, string>,
-    youId: string,
+    room: RoomSnapshot,
     canPick: boolean
   ): void {
     this.poolContainer.removeAll(true);
 
-    const cols = 4;
-    const cardW = 186;
-    const cardH = 166;
-    const gapX = 14;
-    const gapY = 14;
-    const startX = 128;
-    const startY = 205;
+    const cols = pool.length <= 12 ? 4 : pool.length <= 24 ? 6 : 8;
+    const rows = Math.max(1, Math.ceil(pool.length / cols));
+    const gapX = cols <= 4 ? 14 : 8;
+    const gapY = rows <= 3 ? 14 : 8;
+    const availW = 790;
+    const availH = 545;
+    const cardW = Math.floor((availW - gapX * (cols - 1)) / cols);
+    const cardH = Math.min(166, Math.floor((availH - gapY * (rows - 1)) / rows));
+    const startX = 36 + cardW / 2;
+    const startY = 120 + cardH / 2;
 
     pool.forEach((alien, idx) => {
       const col = idx % cols;
@@ -188,7 +196,11 @@ export class DraftScene extends Phaser.Scene {
       const ownerId = owners[alien.id];
       const drafted = Boolean(ownerId);
       const isSelected = this.selectedAlienId === alien.id && !drafted;
-      const ownerTag = drafted ? (ownerId === youId ? "YOU" : "OPP") : undefined;
+      const ownerTag: "YOU" | "OPP" | undefined = drafted
+        ? ownerId === room.youPlayerId
+          ? "YOU"
+          : "OPP"
+        : undefined;
 
       const card = new AlienCard(this, {
         x,

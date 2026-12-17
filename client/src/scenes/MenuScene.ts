@@ -2,6 +2,7 @@ import Phaser from "phaser";
 import { api } from "../net/ApiClient";
 import { matchSocket } from "../net/MatchSocket";
 import { auctionSocket } from "../net/AuctionSocket";
+import { clearActiveSession, getActiveSession } from "../net/ActiveSession";
 import { COLORS, HEX } from "../theme";
 import { drawOmnitrixDial, makeButton } from "../ui/UiHelpers";
 import { sound } from "../audio/SoundManager";
@@ -74,7 +75,7 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.add
-      .text(640, 328, "2-PLAYER CATEGORY DRAFT ARENA", {
+      .text(640, 328, "2–8 PLAYER CATEGORY DRAFT ARENA", {
         fontFamily: "Segoe UI, sans-serif",
         fontSize: "14px",
         color: HEX.OMNITRIX_GREEN,
@@ -156,14 +157,84 @@ export class MenuScene extends Phaser.Scene {
       this.handleJoinAuctionCode(auctionCode);
     } else if (inviteCode) {
       this.handleJoinCode(inviteCode);
+    } else {
+      this.tryResumeActiveSession();
+    }
+  }
+
+  private tryResumeActiveSession(): void {
+    const active = getActiveSession();
+    if (!active) return;
+    this.statusText.setColor(HEX.ENERGY_GLOW).setText(`Reconnecting to ${active.mode} room ${active.roomCode}...`);
+
+    if (active.mode === "DRAFT") {
+      let handled = false;
+      const offMsg = matchSocket.onMessage((msg) => {
+        if (handled || !this.scene.isActive()) return;
+        const room = matchSocket.latestRoom;
+        if (!room || msg.type !== "ROOM_UPDATED") return;
+        handled = true;
+        offMsg();
+        offErr();
+        if (room.state === "LOBBY") this.scene.start("LobbyScene");
+        else if (room.state === "DRAFTING" || room.state === "LOCKED") this.scene.start("DraftScene");
+        else if (room.state === "REVEALING") this.scene.start("BattleRevealScene");
+        else this.scene.start("ResultsScene");
+      });
+      const offErr = matchSocket.onError(() => {
+        if (handled) return;
+        handled = true;
+        offMsg();
+        offErr();
+        clearActiveSession();
+        matchSocket.disconnect();
+        if (this.scene.isActive()) {
+          this.statusText.setColor(HEX.MUTED).setText("Previous room expired.");
+        }
+      });
+      matchSocket.connect(active.roomCode, active.playerId, active.playerToken);
+    } else {
+      let handled = false;
+      const offMsg = auctionSocket.onMessage((msg) => {
+        if (handled || !this.scene.isActive()) return;
+        const snap = auctionSocket.latest;
+        if (!snap || msg.type !== "AUCTION_ROOM_UPDATED") return;
+        handled = true;
+        offMsg();
+        offErr();
+        if (snap.state === "WAITING_FOR_PLAYERS" || snap.state === "AUCTION_READY") {
+          this.scene.start("AuctionLobbyScene");
+        } else if (snap.state === "AUCTION_ACTIVE" || snap.state === "AUCTION_COMPLETED") {
+          this.scene.start("AuctionArenaScene");
+        } else if (snap.state === "LINEUP_PLACEMENT" || snap.state === "LINEUPS_LOCKED") {
+          this.scene.start("AuctionPlacementScene");
+        } else {
+          this.scene.start("AuctionBattleScene");
+        }
+      });
+      const offErr = auctionSocket.onError(() => {
+        if (handled) return;
+        handled = true;
+        offMsg();
+        offErr();
+        clearActiveSession();
+        auctionSocket.disconnect();
+        if (this.scene.isActive()) {
+          this.statusText.setColor(HEX.MUTED).setText("Previous auction room expired.");
+        }
+      });
+      auctionSocket.connect(active.roomCode, active.playerId, active.playerToken);
     }
   }
 
   private async handleCreateRoom(): Promise<void> {
     const name = window.prompt("Enter your display name:", "Ben Tennyson")?.trim() || "Ben Tennyson";
+    const maxRaw = window.prompt("Max players (2 to 8):", "8")?.trim() || "8";
+    const parsed = Number.parseInt(maxRaw, 10);
+    const maxPlayers = Number.isFinite(parsed) ? Math.max(2, Math.min(8, parsed)) : 8;
     this.statusText.setText("Creating room...");
     try {
-      const res = await api.createRoom(name, 30);
+      const res = await api.createRoom(name, 30, maxPlayers);
       matchSocket.connect(res.roomCode, res.playerId, res.playerToken);
       this.scene.start("LobbyScene");
     } catch (e) {

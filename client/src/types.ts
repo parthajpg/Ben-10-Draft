@@ -52,6 +52,14 @@ export interface PlayerSummary {
   connected: boolean;
 }
 
+export interface ParticipantScore {
+  playerId: string;
+  alienId: string;
+  alienName: string;
+  score: number;
+  pointsAwarded: number;
+}
+
 export interface CategoryOutcome {
   category: Category;
   p1AlienId: string;
@@ -64,12 +72,14 @@ export interface CategoryOutcome {
   p2Points: number;
   winnerPlayerId: string | null;
   tie: boolean;
+  participantScores?: ParticipantScore[];
 }
 
 export interface BattleOutcome {
   categories: CategoryOutcome[];
   player1TotalPoints: number;
   player2TotalPoints: number;
+  playerPoints?: Record<string, number>;
   winnerPlayerId: string | null;
   draw: boolean;
 }
@@ -93,6 +103,7 @@ export interface RoomSnapshot {
   matchId: string;
   state: string;
   turnTimeoutSeconds: number;
+  maxPlayers?: number;
   youPlayerId: string;
   isOwner: boolean;
   players: PlayerSummary[];

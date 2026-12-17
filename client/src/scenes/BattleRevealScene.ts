@@ -2,7 +2,7 @@ import Phaser from "phaser";
 import { sound } from "../audio/SoundManager";
 import { matchSocket } from "../net/MatchSocket";
 import { COLORS, HEX } from "../theme";
-import { BattleOutcome, CATEGORIES } from "../types";
+import { BattleOutcome, CATEGORIES, RoomSnapshot } from "../types";
 import { makeButton } from "../ui/UiHelpers";
 import { BackgroundFx } from "../vfx/BackgroundFx";
 import { VfxEngine } from "../vfx/VfxEngine";
@@ -19,8 +19,7 @@ export class BattleRevealScene extends Phaser.Scene {
   private p2Img!: Phaser.GameObjects.Image;
 
   private stepIndex = 0;
-  private p1Running = 0;
-  private p2Running = 0;
+  private runningPoints: Record<string, number> = {};
 
   constructor() {
     super("BattleRevealScene");
@@ -30,8 +29,7 @@ export class BattleRevealScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(COLORS.ALIEN_BLACK);
     BackgroundFx.attach(this, COLORS.OMNITRIX_GREEN);
     this.stepIndex = 0;
-    this.p1Running = 0;
-    this.p2Running = 0;
+    this.runningPoints = {};
 
     const room = matchSocket.latestRoom;
     const outcome = room?.battleOutcome;
@@ -40,15 +38,20 @@ export class BattleRevealScene extends Phaser.Scene {
       return;
     }
 
-    const p1Name = room.players[0]?.displayName ?? "Player 1";
-    const p2Name = room.players[1]?.displayName ?? "Player 2";
+    room.players.forEach((p) => {
+      this.runningPoints[p.playerId] = 0;
+    });
+
+    const initialScoreboard = room.players.map((p) => `${p.displayName}: 0.0`).join("  |  ");
 
     this.scoreboardText = this.add
-      .text(640, 56, `${p1Name}  0.0  —  0.0  ${p2Name}`, {
+      .text(640, 56, initialScoreboard, {
         fontFamily: "Segoe UI, sans-serif",
-        fontSize: "26px",
+        fontSize: room.players.length > 3 ? "16px" : "24px",
         fontStyle: "bold",
         color: HEX.PLATINUM_WHITE,
+        wordWrap: { width: 1200 },
+        align: "center",
       })
       .setOrigin(0.5);
 
@@ -112,10 +115,10 @@ export class BattleRevealScene extends Phaser.Scene {
       this.scene.start("ResultsScene");
     });
 
-    this.revealNext(outcome, p1Name, p2Name);
+    this.revealNext(room, outcome);
   }
 
-  private revealNext(outcome: BattleOutcome, p1Name: string, p2Name: string): void {
+  private revealNext(room: RoomSnapshot, outcome: BattleOutcome): void {
     if (this.stepIndex >= outcome.categories.length) {
       this.time.delayedCall(900, () => this.scene.start("ResultsScene"));
       return;
@@ -125,19 +128,46 @@ export class BattleRevealScene extends Phaser.Scene {
     const label = CATEGORIES.find((c) => c.key === catOut.category)?.label ?? catOut.category;
     sound.playReveal();
 
-    this.categoryTitle.setText(`ROUND ${this.stepIndex + 1}/6: ${label.toUpperCase()}`);
-    this.p1CardText.setText(`${catOut.p1AlienName} — Score: ${catOut.p1Score}`);
-    this.p2CardText.setText(`${catOut.p2AlienName} — Score: ${catOut.p2Score}`);
+    const nameOf = (pid: string) => room.players.find((p) => p.playerId === pid)?.displayName ?? pid;
+    const scores = catOut.participantScores && catOut.participantScores.length > 0
+      ? [...catOut.participantScores].sort((a, b) => b.score - a.score)
+      : [
+          {
+            playerId: room.players[0]?.playerId ?? "p1",
+            alienId: catOut.p1AlienId,
+            alienName: catOut.p1AlienName,
+            score: catOut.p1Score,
+            pointsAwarded: catOut.p1Points,
+          },
+          {
+            playerId: room.players[1]?.playerId ?? "p2",
+            alienId: catOut.p2AlienId,
+            alienName: catOut.p2AlienName,
+            score: catOut.p2Score,
+            pointsAwarded: catOut.p2Points,
+          },
+        ];
 
-    const k1 = `alien_${catOut.p1AlienId}`;
+    const left = room.players.length <= 2
+      ? scores.find((s) => s.playerId === room.players[0]?.playerId) ?? scores[0]
+      : scores[0];
+    const right = room.players.length <= 2
+      ? scores.find((s) => s.playerId === room.players[1]?.playerId) ?? scores[1]
+      : scores[1];
+
+    this.categoryTitle.setText(`ROUND ${this.stepIndex + 1}/6: ${label.toUpperCase()}`);
+    this.p1CardText.setText(`${nameOf(left.playerId)}\n${left.alienName} — ${left.score}`);
+    this.p2CardText.setText(right ? `${nameOf(right.playerId)}\n${right.alienName} — ${right.score}` : "");
+
+    const k1 = `alien_${left.alienId}`;
     if (this.textures.exists(k1)) {
       this.p1Img.setTexture(k1).setVisible(true);
       this.p1Img.setScale(Math.min(130 / this.p1Img.width, 115 / this.p1Img.height));
     } else {
       this.p1Img.setVisible(false);
     }
-    const k2 = `alien_${catOut.p2AlienId}`;
-    if (this.textures.exists(k2)) {
+    const k2 = right ? `alien_${right.alienId}` : "";
+    if (k2 && this.textures.exists(k2)) {
       this.p2Img.setTexture(k2).setVisible(true);
       this.p2Img.setScale(Math.min(130 / this.p2Img.width, 115 / this.p2Img.height));
     } else {
@@ -148,35 +178,42 @@ export class BattleRevealScene extends Phaser.Scene {
     this.p2Bar.width = 0;
 
     const dur = sound.reducedMotion ? 50 : 500;
-    this.tweens.add({ targets: this.p1Bar, width: (catOut.p1Score / 100) * 300, duration: dur });
-    this.tweens.add({ targets: this.p2Bar, width: (catOut.p2Score / 100) * 300, duration: dur });
+    this.tweens.add({ targets: this.p1Bar, width: (left.score / 100) * 300, duration: dur });
+    if (right) {
+      this.tweens.add({ targets: this.p2Bar, width: (right.score / 100) * 300, duration: dur });
+    }
 
-    this.p1Running += catOut.p1Points;
-    this.p2Running += catOut.p2Points;
+    scores.forEach((s) => {
+      this.runningPoints[s.playerId] = (this.runningPoints[s.playerId] ?? 0) + s.pointsAwarded;
+    });
     this.scoreboardText.setText(
-      `${p1Name}  ${this.p1Running.toFixed(1)}  —  ${this.p2Running.toFixed(1)}  ${p2Name}`
+      room.players.map((p) => `${p.displayName}: ${(this.runningPoints[p.playerId] ?? 0).toFixed(1)}`).join("  |  ")
     );
 
     if (catOut.tie) {
-      this.verdictText.setColor(HEX.ENERGY_GLOW).setText("CATEGORY TIE (+0.5 EACH)");
+      this.verdictText.setColor(HEX.ENERGY_GLOW).setText("CATEGORY TIE!");
       VfxEngine.emitShockwave(this, 640, 330, COLORS.ENERGY_GLOW, 150);
-    } else if (catOut.p1Points > catOut.p2Points) {
-      this.verdictText.setColor(HEX.OMNITRIX_GREEN).setText(`${p1Name} WINS ${label.toUpperCase()}!`);
-      VfxEngine.emitProjectile(this, 340, 320, 940, 320, COLORS.OMNITRIX_GREEN, () => {
-        VfxEngine.flashTarget(this, this.p2Img);
-        VfxEngine.shakeCamera(this, 0.008, 160);
-      });
     } else {
-      this.verdictText.setColor(HEX.OMNITRIX_GREEN).setText(`${p2Name} WINS ${label.toUpperCase()}!`);
-      VfxEngine.emitProjectile(this, 940, 320, 340, 320, COLORS.ENERGY_GLOW, () => {
-        VfxEngine.flashTarget(this, this.p1Img);
-        VfxEngine.shakeCamera(this, 0.008, 160);
-      });
+      const winnerName = catOut.winnerPlayerId ? nameOf(catOut.winnerPlayerId) : nameOf(left.playerId);
+      this.verdictText.setColor(HEX.OMNITRIX_GREEN).setText(`${winnerName} WINS ${label.toUpperCase()}!`);
+      const leftWon = catOut.winnerPlayerId === left.playerId;
+      VfxEngine.emitProjectile(
+        this,
+        leftWon ? 340 : 940,
+        320,
+        leftWon ? 940 : 340,
+        320,
+        leftWon ? COLORS.OMNITRIX_GREEN : COLORS.ENERGY_GLOW,
+        () => {
+          VfxEngine.flashTarget(this, leftWon ? this.p2Img : this.p1Img);
+          VfxEngine.shakeCamera(this, 0.008, 160);
+        }
+      );
     }
 
     this.stepIndex++;
     this.time.delayedCall(sound.reducedMotion ? 600 : 1800, () => {
-      this.revealNext(outcome, p1Name, p2Name);
+      this.revealNext(room, outcome);
     });
   }
 }

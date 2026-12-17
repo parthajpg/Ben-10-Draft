@@ -42,10 +42,14 @@ public class RoomService {
     public record RoomCredentials(String roomCode, String matchId, String playerId, String playerToken) {}
 
     public RoomCredentials createRoom(String displayName, Integer turnTimeoutSeconds) {
-        return createRoom(displayName, turnTimeoutSeconds, null);
+        return createRoom(displayName, turnTimeoutSeconds, null, 8);
     }
 
     public RoomCredentials createRoom(String displayName, Integer turnTimeoutSeconds, String profileId) {
+        return createRoom(displayName, turnTimeoutSeconds, profileId, 8);
+    }
+
+    public RoomCredentials createRoom(String displayName, Integer turnTimeoutSeconds, String profileId, Integer maxPlayers) {
         String name = sanitizeName(displayName, "Player 1");
         String code = generateRoomCode();
         String matchId = UUID.randomUUID().toString();
@@ -53,10 +57,11 @@ public class RoomService {
         String p1Token = generateToken();
         int timeout = (turnTimeoutSeconds != null && turnTimeoutSeconds >= 10 && turnTimeoutSeconds <= 120)
             ? turnTimeoutSeconds : defaultTurnTimeoutSeconds;
+        int maxP = (maxPlayers != null) ? Math.max(2, Math.min(8, maxPlayers)) : 8;
 
         Room.PlayerSlot owner = new Room.PlayerSlot(p1Id, p1Token, name);
         owner.profileId = profileId;
-        Room room = new Room(code, matchId, timeout, owner);
+        Room room = new Room(code, matchId, timeout, owner, maxP);
         rooms.put(code, room);
         return new RoomCredentials(code, matchId, p1Id, p1Token);
     }
@@ -71,17 +76,22 @@ public class RoomService {
             if (room.state == MatchState.CANCELLED) {
                 throw new ApiException(HttpStatus.GONE, "ROOM_CANCELLED", "Room is no longer active.");
             }
-            if (room.player2 != null) {
-                throw new ApiException(HttpStatus.CONFLICT, "ROOM_FULL", "Room already has 2 players.");
+            if (room.state != MatchState.WAITING_FOR_PLAYERS && room.state != MatchState.READY_CHECK) {
+                throw new ApiException(HttpStatus.CONFLICT, "MATCH_IN_PROGRESS", "Match has already started.");
             }
-            String name = sanitizeName(displayName, "Player 2");
-            String p2Id = UUID.randomUUID().toString();
-            String p2Token = generateToken();
-            var p2 = new Room.PlayerSlot(p2Id, p2Token, name);
-            p2.profileId = profileId;
-            room.player2 = p2;
-            room.state = MatchState.READY_CHECK;
-            return new RoomCredentials(room.roomCode, room.matchId, p2Id, p2Token);
+            if (room.players.size() >= room.maxPlayers) {
+                throw new ApiException(HttpStatus.CONFLICT, "ROOM_FULL", "Room already has " + room.maxPlayers + " players.");
+            }
+            int seat = room.players.size() + 1;
+            String name = sanitizeName(displayName, "Player " + seat);
+            String pId = UUID.randomUUID().toString();
+            String pToken = generateToken();
+            var p = new Room.PlayerSlot(pId, pToken, name);
+            p.profileId = profileId;
+            room.players.add(p);
+            if (seat == 2) room.player2 = p;
+            if (room.players.size() >= 2) room.state = MatchState.READY_CHECK;
+            return new RoomCredentials(room.roomCode, room.matchId, pId, pToken);
         }
     }
 
@@ -123,18 +133,25 @@ public class RoomService {
             if (!Objects.equals(slot.playerId, room.player1.playerId)) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "NOT_ROOM_OWNER", "Only the room owner can start the match.");
             }
-            if (room.player2 == null) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "NEED_TWO_PLAYERS", "Waiting for Player 2 to join.");
+            if (room.players.size() < 2) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "NEED_TWO_PLAYERS", "Waiting for at least 2 players to join.");
             }
-            if (!room.player1.ready || !room.player2.ready) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "PLAYERS_NOT_READY", "Both players must be ready.");
+            if (room.players.stream().anyMatch(p -> !p.ready)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "PLAYERS_NOT_READY", "All joined players must be ready.");
             }
             if (room.state != MatchState.READY_CHECK) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_STATE", "Match cannot start from state " + room.state);
             }
 
-            List<AlienDto> pool = DraftPoolGenerator.generatePool(alienService.getActiveAliens(), random);
-            room.draftEngine = new DraftEngine(room.player1.playerId, room.player2.playerId, pool);
+            int poolSize = room.players.size() * 6;
+            List<AlienDto> pool = DraftPoolGenerator.generatePool(
+                alienService.getActiveAliens(),
+                Map.of(),
+                poolSize,
+                random
+            );
+            List<String> ids = room.players.stream().map(p -> p.playerId).toList();
+            room.draftEngine = new DraftEngine(ids, pool);
             room.battleOutcome = null;
             room.rematchVotes.clear();
             room.state = MatchState.DRAFTING;
@@ -178,13 +195,14 @@ public class RoomService {
 
     private void resolveBattle(Room room) {
         Map<String, AlienDto> alienMap = alienService.getActiveAlienMap();
-        BattleCalculator.BattleOutcome outcome = BattleCalculator.calculate(
-            room.player1.playerId,
-            room.player2.playerId,
-            room.draftEngine.getPlacementsForReveal(room.player1.playerId),
-            room.draftEngine.getPlacementsForReveal(room.player2.playerId),
-            alienMap
-        );
+        List<String> ids = room.players.stream().map(p -> p.playerId).toList();
+        Map<String, String> names = new LinkedHashMap<>();
+        Map<String, Map<Category, String>> placements = new LinkedHashMap<>();
+        for (Room.PlayerSlot p : room.players) {
+            names.put(p.playerId, p.displayName);
+            placements.put(p.playerId, room.draftEngine.getPlacementsForReveal(p.playerId));
+        }
+        BattleCalculator.BattleOutcome outcome = BattleCalculator.calculateMulti(ids, names, placements, alienMap);
         room.battleOutcome = outcome;
         room.state = MatchState.COMPLETED;
         historyService.recordMatch(room, outcome);
@@ -198,12 +216,11 @@ public class RoomService {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "MATCH_NOT_COMPLETED", "Rematch is only available after match completion.");
             }
             room.rematchVotes.put(slot.playerId, true);
-            if (Boolean.TRUE.equals(room.rematchVotes.get(room.player1.playerId))
-                && room.player2 != null
-                && Boolean.TRUE.equals(room.rematchVotes.get(room.player2.playerId))) {
+            if (room.players.size() >= 2 && room.players.stream().allMatch(p -> Boolean.TRUE.equals(room.rematchVotes.get(p.playerId)))) {
                 room.state = MatchState.READY_CHECK;
-                room.player1.ready = false;
-                room.player2.ready = false;
+                for (Room.PlayerSlot p : room.players) {
+                    p.ready = false;
+                }
                 room.draftEngine = null;
                 room.battleOutcome = null;
                 room.rematchVotes.clear();
@@ -243,13 +260,11 @@ public class RoomService {
             view.put("turnTimeoutSeconds", room.turnTimeoutSeconds);
             view.put("youPlayerId", viewerPlayerId);
             view.put("isOwner", room.player1 != null && room.player1.playerId.equals(viewerPlayerId));
+            view.put("maxPlayers", room.maxPlayers);
 
             List<Map<String, Object>> players = new ArrayList<>();
-            if (room.player1 != null) {
-                players.add(playerSummary(room.player1));
-            }
-            if (room.player2 != null) {
-                players.add(playerSummary(room.player2));
+            for (Room.PlayerSlot s : room.players) {
+                players.add(playerSummary(s));
             }
             view.put("players", players);
 

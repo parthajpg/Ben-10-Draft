@@ -26,7 +26,8 @@ public class RoomController {
     public record CreateRoomRequest(
         @Size(max = 24) String displayName,
         @Min(10) @Max(120) Integer turnTimeoutSeconds,
-        @Size(max = 64) String profileId
+        @Size(max = 64) String profileId,
+        Integer maxPlayers
     ) {}
 
     public record JoinRoomRequest(@Size(max = 24) String displayName, @Size(max = 64) String profileId) {}
@@ -39,7 +40,8 @@ public class RoomController {
         String name = req != null ? req.displayName() : null;
         Integer timeout = req != null ? req.turnTimeoutSeconds() : null;
         String profileId = resolveProfileId(authHeader, req != null ? req.profileId() : null);
-        var creds = roomService.createRoom(name, timeout, profileId);
+        Integer maxPlayers = req != null ? req.maxPlayers() : null;
+        var creds = roomService.createRoom(name, timeout, profileId, maxPlayers);
         return Map.of(
             "roomCode", creds.roomCode(),
             "matchId", creds.matchId(),

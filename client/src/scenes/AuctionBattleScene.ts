@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { auctionSocket, AuctionSnapshot, AuctionVerdict } from "../net/AuctionSocket";
+import { clearActiveSession } from "../net/ActiveSession";
 import { AlienDto } from "../types";
 import { COLORS, HEX } from "../theme";
 import { AlienCard } from "../ui/AlienCard";
@@ -375,6 +376,7 @@ export class AuctionBattleScene extends Phaser.Scene {
       46,
       "RETURN TO MAIN MENU",
       () => {
+        clearActiveSession();
         auctionSocket.disconnect();
         this.scene.start("MenuScene");
       },

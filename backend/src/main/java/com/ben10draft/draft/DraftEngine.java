@@ -16,8 +16,7 @@ public class DraftEngine {
         boolean autoSelected
     ) {}
 
-    private final String player1Id;
-    private final String player2Id;
+    private final List<String> playerIds;
     private final List<AlienDto> pool;
     private final Set<String> poolIds;
     private final Map<String, String> alienOwnerById = new HashMap<>();
@@ -29,23 +28,26 @@ public class DraftEngine {
     private int turnNumber = 1;
 
     public DraftEngine(String player1Id, String player2Id, List<AlienDto> pool) {
-        this.player1Id = player1Id;
-        this.player2Id = player2Id;
+        this(List.of(player1Id, player2Id), pool);
+    }
+
+    public DraftEngine(List<String> playerIds, List<AlienDto> pool) {
+        this.playerIds = List.copyOf(playerIds);
         this.pool = List.copyOf(pool);
         this.poolIds = new HashSet<>();
         for (AlienDto a : pool) {
             this.poolIds.add(a.id());
         }
-        this.placementsByPlayer.put(player1Id, new EnumMap<>(Category.class));
-        this.placementsByPlayer.put(player2Id, new EnumMap<>(Category.class));
-        this.lockedByPlayer.put(player1Id, false);
-        this.lockedByPlayer.put(player2Id, false);
-        this.currentTurnPlayerId = player1Id;
+        for (String pid : this.playerIds) {
+            this.placementsByPlayer.put(pid, new EnumMap<>(Category.class));
+            this.lockedByPlayer.put(pid, false);
+        }
+        this.currentTurnPlayerId = this.playerIds.isEmpty() ? null : this.playerIds.get(0);
     }
 
     public synchronized DraftPickRecord pickAndPlace(String playerId, String alienId, Category category, boolean autoSelected) {
         if (isDraftComplete()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_COMPLETE", "All 12 draft picks are already completed.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_COMPLETE", "All draft picks are already completed.");
         }
         if (!Objects.equals(currentTurnPlayerId, playerId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "NOT_YOUR_TURN", "It is not your turn to draft.");
@@ -71,7 +73,8 @@ public class DraftEngine {
 
         turnNumber++;
         if (!isDraftComplete()) {
-            currentTurnPlayerId = Objects.equals(playerId, player1Id) ? player2Id : player1Id;
+            int curIdx = playerIds.indexOf(playerId);
+            currentTurnPlayerId = playerIds.get((curIdx + 1) % playerIds.size());
         } else {
             currentTurnPlayerId = null;
         }
@@ -97,7 +100,7 @@ public class DraftEngine {
 
     public synchronized boolean lockLineup(String playerId) {
         if (!isDraftComplete()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INCOMPLETE", "Cannot lock lineup before all 12 picks are complete.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "DRAFT_INCOMPLETE", "Cannot lock lineup before all picks are complete.");
         }
         if (!lockedByPlayer.containsKey(playerId)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "UNKNOWN_PLAYER", "Player is not in this match.");
@@ -107,12 +110,11 @@ public class DraftEngine {
     }
 
     public synchronized boolean isDraftComplete() {
-        return history.size() >= 12;
+        return history.size() >= playerIds.size() * 6;
     }
 
     public synchronized boolean isBothLocked() {
-        return Boolean.TRUE.equals(lockedByPlayer.get(player1Id))
-            && Boolean.TRUE.equals(lockedByPlayer.get(player2Id));
+        return !playerIds.isEmpty() && playerIds.stream().allMatch(id -> Boolean.TRUE.equals(lockedByPlayer.get(id)));
     }
 
     public synchronized String getCurrentTurnPlayerId() {
@@ -137,14 +139,21 @@ public class DraftEngine {
     }
 
     public synchronized int getOpponentFilledCount(String viewerPlayerId) {
-        String opponentId = Objects.equals(viewerPlayerId, player1Id) ? player2Id : player1Id;
-        Map<Category, String> opp = placementsByPlayer.get(opponentId);
-        return opp == null ? 0 : opp.size();
+        int maxOther = 0;
+        for (String pid : playerIds) {
+            if (!pid.equals(viewerPlayerId)) {
+                Map<Category, String> opp = placementsByPlayer.get(pid);
+                if (opp != null && opp.size() > maxOther) {
+                    maxOther = opp.size();
+                }
+            }
+        }
+        return maxOther;
     }
 
     public synchronized Map<Category, String> getPlacementsForReveal(String playerId) {
         if (!isBothLocked()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "LINEUPS_NOT_LOCKED", "Hidden placements cannot be revealed before both lineups lock.");
+            throw new ApiException(HttpStatus.FORBIDDEN, "LINEUPS_NOT_LOCKED", "Hidden placements cannot be revealed before all lineups lock.");
         }
         return getOwnPlacements(playerId);
     }

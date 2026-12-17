@@ -1,4 +1,5 @@
 import { Category, RoomSnapshot } from "../types";
+import { saveActiveSession } from "./ActiveSession";
 
 export interface WsEnvelope {
   type: string;
@@ -23,6 +24,7 @@ export class MatchSocket {
     this.roomCode = roomCode;
     this.playerId = playerId;
     this.playerToken = playerToken;
+    saveActiveSession({ mode: "DRAFT", roomCode, playerId, playerToken });
 
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsBase = import.meta.env.VITE_WS_BASE ?? `${proto}//${window.location.host}`;

@@ -43,8 +43,8 @@ class RoomAndWebSocketIntegrationTest {
         assertEquals(HttpStatus.OK, aliensRes.getStatusCode());
         assertTrue(aliensRes.getBody().size() >= 15);
 
-        // 2. Create room & join
-        ResponseEntity<Map> createRes = rest.postForEntity("/api/rooms", Map.of("displayName", "Ben"), Map.class);
+        // 2. Create room & join (explicitly 2-player room to verify full-room rejection)
+        ResponseEntity<Map> createRes = rest.postForEntity("/api/rooms", Map.of("displayName", "Ben", "maxPlayers", 2), Map.class);
         assertEquals(HttpStatus.OK, createRes.getStatusCode());
         String roomCode = (String) createRes.getBody().get("roomCode");
         String p1Id = (String) createRes.getBody().get("playerId");

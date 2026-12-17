@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { auctionSocket, AuctionSnapshot } from "../net/AuctionSocket";
+import { clearActiveSession } from "../net/ActiveSession";
 import { COLORS, HEX } from "../theme";
 import { makeButton } from "../ui/UiHelpers";
 import { BackgroundFx } from "../vfx/BackgroundFx";
@@ -66,6 +67,7 @@ export class AuctionLobbyScene extends Phaser.Scene {
     this.startBtn.setVisible(false);
 
     makeButton(this, 640, 575, 200, 40, "LEAVE LOBBY", () => {
+      clearActiveSession();
       auctionSocket.disconnect();
       this.scene.start("MenuScene");
     });
