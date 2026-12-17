@@ -118,8 +118,15 @@ export interface MatchSummary {
 export interface PlayerProfileDto {
   profileId: string;
   displayName: string;
+  email?: string | null;
+  avatarUrl?: string | null;
+  guest?: boolean;
+  favoriteAlienId?: string | null;
   coins: number;
   xp: number;
+  level?: number;
+  nextLevelXp?: number;
+  trophies?: number;
   rankTitle: string;
   matchesPlayed: number;
   wins: number;

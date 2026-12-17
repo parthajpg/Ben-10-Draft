@@ -1,8 +1,6 @@
 package com.ben10draft.history;
 
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
@@ -16,7 +14,10 @@ public class HistoryController {
     }
 
     @GetMapping
-    public List<HistoryService.MatchSummary> recent() {
+    public List<HistoryService.MatchSummary> recent(@RequestParam(required = false) String profileId) {
+        if (profileId != null && !profileId.isBlank()) {
+            return historyService.getMatchesForProfile(profileId.trim());
+        }
         return historyService.getRecentMatches();
     }
 }

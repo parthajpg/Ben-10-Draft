@@ -12,6 +12,20 @@ public class PlayerProfileEntity {
     @Column(name = "display_name", nullable = false)
     private String displayName;
 
+    @Column(name = "auth_user_id", unique = true)
+    private String authUserId;
+
+    private String email;
+
+    @Column(name = "avatar_url")
+    private String avatarUrl;
+
+    @Column(name = "is_guest", nullable = false)
+    private boolean isGuest = true;
+
+    @Column(name = "favorite_alien_id")
+    private String favoriteAlienId;
+
     @Column(nullable = false)
     private long coins = 500;
 
@@ -46,6 +60,16 @@ public class PlayerProfileEntity {
     public void setId(String id) { this.id = id; }
     public String getDisplayName() { return displayName; }
     public void setDisplayName(String displayName) { this.displayName = displayName; }
+    public String getAuthUserId() { return authUserId; }
+    public void setAuthUserId(String authUserId) { this.authUserId = authUserId; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+    public String getAvatarUrl() { return avatarUrl; }
+    public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
+    public boolean isGuest() { return isGuest; }
+    public void setGuest(boolean guest) { isGuest = guest; }
+    public String getFavoriteAlienId() { return favoriteAlienId; }
+    public void setFavoriteAlienId(String favoriteAlienId) { this.favoriteAlienId = favoriteAlienId; }
     public long getCoins() { return coins; }
     public void setCoins(long coins) { this.coins = coins; }
     public int getXp() { return xp; }

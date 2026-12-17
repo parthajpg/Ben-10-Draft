@@ -7,6 +7,7 @@ import { drawOmnitrixDial, makeButton } from "../ui/UiHelpers";
 import { sound } from "../audio/SoundManager";
 import { BackgroundFx } from "../vfx/BackgroundFx";
 import { VfxEngine } from "../vfx/VfxEngine";
+import { isSupabaseConfigured, signInWithGoogle } from "../net/SupabaseAuth";
 
 export class MenuScene extends Phaser.Scene {
   private statusText!: Phaser.GameObjects.Text;
@@ -98,33 +99,53 @@ export class MenuScene extends Phaser.Scene {
     makeButton(this, 795, 512, 145, 42, "HOW TO PLAY", () => this.scene.start("HowToPlayScene"));
     makeButton(this, 640, 570, 300, 40, "SETTINGS", () => this.scene.start("SettingsScene"));
 
-    // Omnitrix Player Profile & Coins badge (top-right)
+    // Omnitrix / Clash Royale style Profile Icon + Banner (top-right)
     const profileBox = this.add
-      .rectangle(1085, 48, 350, 56, COLORS.PANEL_BG, 0.92)
-      .setStrokeStyle(1, COLORS.OMNITRIX_GREEN)
+      .rectangle(1080, 48, 360, 58, COLORS.PANEL_BG, 0.94)
+      .setStrokeStyle(2, COLORS.OMNITRIX_GREEN)
       .setInteractive({ useHandCursor: true })
-      .on("pointerdown", () => this.scene.start("HistoryScene"));
-    const profileText = this.add
-      .text(1085, 48, "SYNCING PROFILE...", {
+      .on("pointerdown", () => this.scene.start("ProfileScene"));
+    const avatarCircle = this.add
+      .circle(934, 48, 20, 0x1d4ed8, 1)
+      .setStrokeStyle(2, 0xfbbf24)
+      .setInteractive({ useHandCursor: true })
+      .on("pointerdown", () => this.scene.start("ProfileScene"));
+    const avatarLvl = this.add
+      .text(934, 48, "1", {
         fontFamily: "Segoe UI, sans-serif",
-        fontSize: "13px",
+        fontSize: "15px",
+        fontStyle: "bold",
+        color: "#ffffff",
+      })
+      .setOrigin(0.5);
+    const profileText = this.add
+      .text(1100, 48, "LOADING HERO PROFILE...", {
+        fontFamily: "Segoe UI, sans-serif",
+        fontSize: "12px",
         fontStyle: "bold",
         color: HEX.PLATINUM_WHITE,
         align: "center",
       })
       .setOrigin(0.5);
     void profileBox;
+    void avatarCircle;
 
     api
       .syncPlayerSession()
       .then((p) => {
         if (!this.scene.isActive()) return;
+        avatarLvl.setText(`${p.level ?? 1}`);
         profileText.setText(
-          `${p.displayName}  •  ${p.rankTitle}\n${p.coins} COINS  |  ${p.wins}W-${p.losses}L-${p.draws}D  |  XP ${p.xp}`
+          `${p.displayName}  •  🏆 ${p.trophies ?? 0}\n🪙 ${p.coins} COINS  |  ${p.wins}W-${p.losses}L  (PROFILE →)`
         );
+        if (p.guest && isSupabaseConfigured()) {
+          makeButton(this, 1080, 102, 220, 32, "SIGN IN WITH GOOGLE", () => {
+            signInWithGoogle().catch((e) => this.statusText.setColor(HEX.DANGER).setText((e as Error).message));
+          }, true);
+        }
       })
       .catch(() => {
-        if (this.scene.isActive()) profileText.setText("PROFILE OFFLINE");
+        if (this.scene.isActive()) profileText.setText("PROFILE (CLICK TO VIEW)");
       });
 
     // Auto-join if ?room=CODE or ?auction=CODE is present in URL

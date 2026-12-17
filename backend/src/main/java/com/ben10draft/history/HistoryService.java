@@ -28,10 +28,16 @@ public class HistoryService {
     ) {}
 
     private final MatchHistoryRepository historyRepo;
+    private final MatchHistoryParticipantRepository participantRepo;
     private final PlayerService playerService;
 
-    public HistoryService(MatchHistoryRepository historyRepo, PlayerService playerService) {
+    public HistoryService(
+        MatchHistoryRepository historyRepo,
+        MatchHistoryParticipantRepository participantRepo,
+        PlayerService playerService
+    ) {
         this.historyRepo = historyRepo;
+        this.participantRepo = participantRepo;
         this.playerService = playerService;
     }
 
@@ -56,19 +62,29 @@ public class HistoryService {
         e.setPlayersSummary(summary);
         e.setWinnerName(winnerName);
         e.setDraw(outcome.draw());
-        historyRepo.save(e);
+        MatchHistoryEntity saved = historyRepo.save(e);
 
         if (room.player1 != null) {
-            playerService.awardMatchOutcome(
-                room.player1.profileId, p1Name, "DRAFT", room.matchId,
-                !outcome.draw() && room.player1.playerId.equals(outcome.winnerPlayerId()), outcome.draw()
-            );
+            boolean p1Won = !outcome.draw() && room.player1.playerId.equals(outcome.winnerPlayerId());
+            if (room.player1.profileId != null && !room.player1.profileId.isBlank()) {
+                MatchHistoryParticipantEntity part = new MatchHistoryParticipantEntity();
+                part.setHistoryId(saved.getId());
+                part.setProfileId(room.player1.profileId);
+                part.setWon(p1Won);
+                participantRepo.save(part);
+            }
+            playerService.awardMatchOutcome(room.player1.profileId, p1Name, "DRAFT", room.matchId, p1Won, outcome.draw());
         }
         if (room.player2 != null) {
-            playerService.awardMatchOutcome(
-                room.player2.profileId, p2Name, "DRAFT", room.matchId,
-                !outcome.draw() && room.player2.playerId.equals(outcome.winnerPlayerId()), outcome.draw()
-            );
+            boolean p2Won = !outcome.draw() && room.player2.playerId.equals(outcome.winnerPlayerId());
+            if (room.player2.profileId != null && !room.player2.profileId.isBlank()) {
+                MatchHistoryParticipantEntity part = new MatchHistoryParticipantEntity();
+                part.setHistoryId(saved.getId());
+                part.setProfileId(room.player2.profileId);
+                part.setWon(p2Won);
+                participantRepo.save(part);
+            }
+            playerService.awardMatchOutcome(room.player2.profileId, p2Name, "DRAFT", room.matchId, p2Won, outcome.draw());
         }
     }
 
@@ -96,10 +112,17 @@ public class HistoryService {
         e.setPlayersSummary(playersSummary);
         e.setWinnerName(winnerName);
         e.setDraw(room.isDraw);
-        historyRepo.save(e);
+        MatchHistoryEntity saved = historyRepo.save(e);
 
         for (AuctionRoom.PlayerSlot p : room.players) {
             boolean won = !room.isDraw && p.playerId.equals(room.winnerPlayerId);
+            if (p.profileId != null && !p.profileId.isBlank()) {
+                MatchHistoryParticipantEntity part = new MatchHistoryParticipantEntity();
+                part.setHistoryId(saved.getId());
+                part.setProfileId(p.profileId);
+                part.setWon(won);
+                participantRepo.save(part);
+            }
             playerService.awardMatchOutcome(
                 p.profileId, p.displayName, "AUCTION", room.matchId.toString(), won, room.isDraw
             );
@@ -107,20 +130,34 @@ public class HistoryService {
     }
 
     public List<MatchSummary> getRecentMatches() {
-        return historyRepo.findTop50ByOrderByCompletedAtDesc().stream()
-            .map(e -> new MatchSummary(
-                e.getMatchId(),
-                e.getMode(),
-                e.getRoomCode(),
-                e.getPlayer1Name(),
-                e.getPlayer2Name(),
-                e.getPlayer1Points(),
-                e.getPlayer2Points(),
-                e.getPlayersSummary(),
-                e.getWinnerName(),
-                e.isDraw(),
-                e.getCompletedAt()
-            ))
+        return historyRepo.findTop50ByOrderByCompletedAtDesc().stream().map(this::toSummary).toList();
+    }
+
+    public List<MatchSummary> getMatchesForProfile(String profileId) {
+        var ids = participantRepo.findByProfileId(profileId).stream()
+            .map(MatchHistoryParticipantEntity::getHistoryId)
+            .collect(Collectors.toSet());
+        if (ids.isEmpty()) return List.of();
+        return historyRepo.findAllById(ids).stream()
+            .sorted((a, b) -> b.getCompletedAt().compareTo(a.getCompletedAt()))
+            .limit(30)
+            .map(this::toSummary)
             .toList();
+    }
+
+    private MatchSummary toSummary(MatchHistoryEntity e) {
+        return new MatchSummary(
+            e.getMatchId(),
+            e.getMode(),
+            e.getRoomCode(),
+            e.getPlayer1Name(),
+            e.getPlayer2Name(),
+            e.getPlayer1Points(),
+            e.getPlayer2Points(),
+            e.getPlayersSummary(),
+            e.getWinnerName(),
+            e.isDraw(),
+            e.getCompletedAt()
+        );
     }
 }

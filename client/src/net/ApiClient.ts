@@ -1,4 +1,5 @@
 import { AlienDto, CoinTransactionDto, MatchSummary, PlayerProfileDto, UniverseDto } from "../types";
+import { getAccessToken } from "./SupabaseAuth";
 
 export interface RoomJoinResult {
   roomCode: string;
@@ -11,9 +12,17 @@ export interface RoomJoinResult {
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers || {});
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const token = await getAccessToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { "Content-Type": "application/json" },
     ...init,
+    headers,
   });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
@@ -36,7 +45,13 @@ export const api = {
   getUniverses: () => requestJson<UniverseDto[]>("/api/universes"),
   getAliens: (universeId?: string) =>
     requestJson<AlienDto[]>(universeId ? `/api/aliens?universeId=${encodeURIComponent(universeId)}` : "/api/aliens"),
-  getHistory: () => requestJson<MatchSummary[]>("/api/history"),
+  getHistory: (profileId?: string) =>
+    requestJson<MatchSummary[]>(profileId ? `/api/history?profileId=${encodeURIComponent(profileId)}` : "/api/history"),
+  setFavoriteAlien: (alienId: string) =>
+    requestJson<PlayerProfileDto>("/api/players/favorite", {
+      method: "PUT",
+      body: JSON.stringify({ alienId, profileId: storedProfileId() }),
+    }),
   syncPlayerSession: async (displayName?: string): Promise<PlayerProfileDto> => {
     const profileId = storedProfileId();
     const res = await requestJson<PlayerProfileDto>("/api/players/session", {

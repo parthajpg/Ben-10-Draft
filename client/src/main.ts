@@ -12,6 +12,7 @@ import { AuctionLobbyScene } from "./scenes/AuctionLobbyScene";
 import { AuctionArenaScene } from "./scenes/AuctionArenaScene";
 import { AuctionPlacementScene } from "./scenes/AuctionPlacementScene";
 import { AuctionBattleScene } from "./scenes/AuctionBattleScene";
+import { ProfileScene } from "./scenes/ProfileScene";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
@@ -38,6 +39,7 @@ const config: Phaser.Types.Core.GameConfig = {
     AuctionArenaScene,
     AuctionPlacementScene,
     AuctionBattleScene,
+    ProfileScene,
   ],
 };
 
