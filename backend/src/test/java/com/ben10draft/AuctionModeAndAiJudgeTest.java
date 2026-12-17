@@ -28,6 +28,9 @@ class AuctionModeAndAiJudgeTest {
     private AuctionService auctionService;
 
     @Autowired
+    private AuctionMatchupVerdictRepository verdictRepository;
+
+    @Autowired
     private LoreRetrievalService loreService;
 
     @Autowired
@@ -113,6 +116,59 @@ class AuctionModeAndAiJudgeTest {
         assertEquals(5, done.verdicts.size());
         assertEquals(5, done.needsReviewCount);
         assertTrue(done.isDraw);
+    }
+
+    @Test
+    void fourPlayerAuctionEvaluatesAndPersistsAllFifteenMatchups() {
+        var m1 = auctionService.createRoom("Host", 4);
+        var m2 = auctionService.joinRoom(m1.roomCode(), "P2");
+        var m3 = auctionService.joinRoom(m1.roomCode(), "P3");
+        var m4 = auctionService.joinRoom(m1.roomCode(), "P4");
+        var tokens = List.of(m1.playerToken(), m2.playerToken(), m3.playerToken(), m4.playerToken());
+        for (String t : tokens) {
+            auctionService.setReady(m1.roomCode(), t, true);
+        }
+        AuctionRoom multiRoom = auctionService.startAuction(m1.roomCode(), m1.playerToken());
+
+        while (multiRoom.state == AuctionState.AUCTION_ACTIVE) {
+            int buyerIdx = -1;
+            for (int i = 0; i < multiRoom.players.size(); i++) {
+                if (multiRoom.players.get(i).acquired.size() < 5) {
+                    buyerIdx = i;
+                    break;
+                }
+            }
+            assertTrue(buyerIdx >= 0);
+            auctionService.placeBid(m1.roomCode(), tokens.get(buyerIdx), 50);
+            for (int i = 0; i < tokens.size(); i++) {
+                if (i != buyerIdx) {
+                    multiRoom = auctionService.passRound(m1.roomCode(), tokens.get(i));
+                    if (multiRoom.state != AuctionState.AUCTION_ACTIVE || multiRoom.highestBid == 0) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        assertEquals(AuctionState.LINEUP_PLACEMENT, multiRoom.state);
+        AuctionSlot[] slots = AuctionSlot.values();
+        for (int p = 0; p < 4; p++) {
+            for (int s = 0; s < 5; s++) {
+                auctionService.placeAlien(
+                    m1.roomCode(),
+                    tokens.get(p),
+                    slots[s],
+                    multiRoom.players.get(p).acquired.get(s).id()
+                );
+            }
+            boolean startJudging = auctionService.lockLineup(m1.roomCode(), tokens.get(p));
+            assertEquals(p == 3, startJudging);
+        }
+
+        AuctionRoom completed = auctionService.evaluateAllMatchups(m1.roomCode());
+        assertEquals(AuctionState.MATCH_COMPLETED, completed.state);
+        assertEquals(15, completed.verdicts.size());
+        assertEquals(15, verdictRepository.findByMatchIdOrderBySlotAsc(completed.matchId).size());
     }
 
     @Test
