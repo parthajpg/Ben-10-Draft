@@ -29,10 +29,19 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
+        String[] configured = Arrays.stream(allowedOrigins.split(","))
+            .map(String::trim)
+            .filter(s -> !s.isEmpty())
+            .toArray(String[]::new);
+        String[] patterns = new String[configured.length + 2];
+        System.arraycopy(configured, 0, patterns, 0, configured.length);
+        patterns[configured.length] = "http://localhost:*";
+        patterns[configured.length + 1] = "http://127.0.0.1:*";
+
         registry.addHandler(handler, "/ws/match")
-            .setAllowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*");
+            .setAllowedOriginPatterns(patterns);
         registry.addHandler(auctionHandler, "/ws/auction")
-            .setAllowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*");
+            .setAllowedOriginPatterns(patterns);
     }
 
     @Bean
