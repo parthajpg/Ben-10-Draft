@@ -103,12 +103,36 @@ export interface RoomSnapshot {
 
 export interface MatchSummary {
   matchId: string;
+  mode?: string;
   roomCode: string;
   player1Name: string;
   player2Name: string;
   player1Points: number;
   player2Points: number;
+  playersSummary?: string;
   winnerName: string | null;
   draw: boolean;
   completedAt: string;
+}
+
+export interface PlayerProfileDto {
+  profileId: string;
+  displayName: string;
+  coins: number;
+  xp: number;
+  rankTitle: string;
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface CoinTransactionDto {
+  id: string;
+  amount: number;
+  reason: string;
+  mode: string;
+  createdAt: string;
 }

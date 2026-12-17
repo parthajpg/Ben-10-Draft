@@ -4,6 +4,7 @@ import com.ben10draft.ai.*;
 import com.ben10draft.alien.AlienDto;
 import com.ben10draft.alien.AlienService;
 import com.ben10draft.common.ApiException;
+import com.ben10draft.history.HistoryService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -24,19 +25,22 @@ public class AuctionService {
     private final AiBattleJudgeService judgeService;
     private final AuctionMatchRepository matchRepository;
     private final AuctionMatchupVerdictRepository verdictRepository;
+    private final HistoryService historyService;
 
     public AuctionService(
         AuctionConfigRepository configRepository,
         AlienService alienService,
         AiBattleJudgeService judgeService,
         AuctionMatchRepository matchRepository,
-        AuctionMatchupVerdictRepository verdictRepository
+        AuctionMatchupVerdictRepository verdictRepository,
+        HistoryService historyService
     ) {
         this.configRepository = configRepository;
         this.alienService = alienService;
         this.judgeService = judgeService;
         this.matchRepository = matchRepository;
         this.verdictRepository = verdictRepository;
+        this.historyService = historyService;
     }
 
     public record RoomCredentials(String roomCode, String matchId, String playerId, String playerToken) {}
@@ -46,10 +50,14 @@ public class AuctionService {
     }
 
     public RoomCredentials createRoom(String displayName) {
-        return createRoom(displayName, 8);
+        return createRoom(displayName, 8, null);
     }
 
     public RoomCredentials createRoom(String displayName, int maxPlayers) {
+        return createRoom(displayName, maxPlayers, null);
+    }
+
+    public RoomCredentials createRoom(String displayName, int maxPlayers, String profileId) {
         AuctionConfigEntity cfg = getActiveConfig();
         if (!cfg.isEnabled()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "AUCTION_DISABLED", "Auction Mode is currently disabled by admin.");
@@ -59,12 +67,17 @@ public class AuctionService {
         String p1Id = UUID.randomUUID().toString();
         String p1Token = generateToken();
         var owner = new AuctionRoom.PlayerSlot(p1Id, p1Token, sanitize(displayName, "Player 1"), cfg.getStartingBudget());
+        owner.profileId = profileId;
         AuctionRoom room = new AuctionRoom(code, matchId, cfg, owner, maxPlayers);
         rooms.put(code, room);
         return new RoomCredentials(code, matchId.toString(), p1Id, p1Token);
     }
 
     public RoomCredentials joinRoom(String roomCode, String displayName) {
+        return joinRoom(roomCode, displayName, null);
+    }
+
+    public RoomCredentials joinRoom(String roomCode, String displayName, String profileId) {
         AuctionRoom room = getRoomOrThrow(roomCode);
         synchronized (room) {
             if (room.state == AuctionState.CANCELLED) {
@@ -79,7 +92,9 @@ public class AuctionService {
             int seat = room.players.size() + 1;
             String pId = UUID.randomUUID().toString();
             String pToken = generateToken();
-            room.players.add(new AuctionRoom.PlayerSlot(pId, pToken, sanitize(displayName, "Player " + seat), room.config.getStartingBudget()));
+            var joined = new AuctionRoom.PlayerSlot(pId, pToken, sanitize(displayName, "Player " + seat), room.config.getStartingBudget());
+            joined.profileId = profileId;
+            room.players.add(joined);
             if (room.players.size() >= 2) {
                 room.state = AuctionState.AUCTION_READY;
             }
@@ -446,6 +461,7 @@ public class AuctionService {
 
             room.state = AuctionState.MATCH_COMPLETED;
             persistResults(room);
+            historyService.recordAuctionMatch(room);
             return room;
         }
     }

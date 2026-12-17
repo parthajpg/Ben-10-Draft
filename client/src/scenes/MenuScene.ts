@@ -98,6 +98,35 @@ export class MenuScene extends Phaser.Scene {
     makeButton(this, 795, 512, 145, 42, "HOW TO PLAY", () => this.scene.start("HowToPlayScene"));
     makeButton(this, 640, 570, 300, 40, "SETTINGS", () => this.scene.start("SettingsScene"));
 
+    // Omnitrix Player Profile & Coins badge (top-right)
+    const profileBox = this.add
+      .rectangle(1085, 48, 350, 56, COLORS.PANEL_BG, 0.92)
+      .setStrokeStyle(1, COLORS.OMNITRIX_GREEN)
+      .setInteractive({ useHandCursor: true })
+      .on("pointerdown", () => this.scene.start("HistoryScene"));
+    const profileText = this.add
+      .text(1085, 48, "SYNCING PROFILE...", {
+        fontFamily: "Segoe UI, sans-serif",
+        fontSize: "13px",
+        fontStyle: "bold",
+        color: HEX.PLATINUM_WHITE,
+        align: "center",
+      })
+      .setOrigin(0.5);
+    void profileBox;
+
+    api
+      .syncPlayerSession()
+      .then((p) => {
+        if (!this.scene.isActive()) return;
+        profileText.setText(
+          `${p.displayName}  •  ${p.rankTitle}\n${p.coins} COINS  |  ${p.wins}W-${p.losses}L-${p.draws}D  |  XP ${p.xp}`
+        );
+      })
+      .catch(() => {
+        if (this.scene.isActive()) profileText.setText("PROFILE OFFLINE");
+      });
+
     // Auto-join if ?room=CODE or ?auction=CODE is present in URL
     const params = new URLSearchParams(window.location.search);
     const inviteCode = params.get("room");

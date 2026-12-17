@@ -42,6 +42,10 @@ public class RoomService {
     public record RoomCredentials(String roomCode, String matchId, String playerId, String playerToken) {}
 
     public RoomCredentials createRoom(String displayName, Integer turnTimeoutSeconds) {
+        return createRoom(displayName, turnTimeoutSeconds, null);
+    }
+
+    public RoomCredentials createRoom(String displayName, Integer turnTimeoutSeconds, String profileId) {
         String name = sanitizeName(displayName, "Player 1");
         String code = generateRoomCode();
         String matchId = UUID.randomUUID().toString();
@@ -51,12 +55,17 @@ public class RoomService {
             ? turnTimeoutSeconds : defaultTurnTimeoutSeconds;
 
         Room.PlayerSlot owner = new Room.PlayerSlot(p1Id, p1Token, name);
+        owner.profileId = profileId;
         Room room = new Room(code, matchId, timeout, owner);
         rooms.put(code, room);
         return new RoomCredentials(code, matchId, p1Id, p1Token);
     }
 
     public RoomCredentials joinRoom(String roomCode, String displayName) {
+        return joinRoom(roomCode, displayName, null);
+    }
+
+    public RoomCredentials joinRoom(String roomCode, String displayName, String profileId) {
         Room room = getRoomOrThrow(roomCode);
         synchronized (room) {
             if (room.state == MatchState.CANCELLED) {
@@ -68,7 +77,9 @@ public class RoomService {
             String name = sanitizeName(displayName, "Player 2");
             String p2Id = UUID.randomUUID().toString();
             String p2Token = generateToken();
-            room.player2 = new Room.PlayerSlot(p2Id, p2Token, name);
+            var p2 = new Room.PlayerSlot(p2Id, p2Token, name);
+            p2.profileId = profileId;
+            room.player2 = p2;
             room.state = MatchState.READY_CHECK;
             return new RoomCredentials(room.roomCode, room.matchId, p2Id, p2Token);
         }

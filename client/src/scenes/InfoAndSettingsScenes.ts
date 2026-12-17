@@ -52,46 +52,127 @@ export class HistoryScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setBackgroundColor(COLORS.ALIEN_BLACK);
     this.add
-      .text(640, 60, "RECENT MATCH HISTORY", {
+      .text(640, 48, "PLAYER PROGRESS, COINS & MATCH HISTORY", {
         fontFamily: "Segoe UI, sans-serif",
-        fontSize: "30px",
+        fontSize: "28px",
         fontStyle: "bold",
-        color: HEX.PLATINUM_WHITE,
+        color: HEX.OMNITRIX_GREEN,
       })
       .setOrigin(0.5);
 
-    const listText = this.add
-      .text(640, 340, "Loading...", {
-        fontFamily: "Segoe UI, sans-serif",
-        fontSize: "17px",
-        color: HEX.MUTED,
-        align: "center",
-        lineSpacing: 10,
-      })
-      .setOrigin(0.5);
+    // Left: My Progress & Coins + Recent Coin Ledger
+    this.add.rectangle(230, 345, 400, 470, COLORS.PANEL_BG, 0.94).setStrokeStyle(1, COLORS.OMNITRIX_GREEN);
+    this.add.text(50, 128, "MY PROGRESS & COINS", {
+      fontFamily: "Segoe UI, sans-serif",
+      fontSize: "16px",
+      fontStyle: "bold",
+      color: HEX.ENERGY_GLOW,
+    });
+    const progText = this.add.text(50, 162, "Loading profile...", {
+      fontFamily: "Segoe UI, sans-serif",
+      fontSize: "13px",
+      color: HEX.PLATINUM_WHITE,
+      lineSpacing: 6,
+      wordWrap: { width: 360 },
+    });
+
+    // Center: Unified Match History
+    this.add.rectangle(670, 345, 430, 470, COLORS.PANEL_BG, 0.94).setStrokeStyle(1, COLORS.METALLIC_SHADOW);
+    this.add.text(475, 128, "RECENT MATCHES (DRAFT & AUCTION)", {
+      fontFamily: "Segoe UI, sans-serif",
+      fontSize: "16px",
+      fontStyle: "bold",
+      color: HEX.ENERGY_GLOW,
+    });
+    const listText = this.add.text(475, 162, "Loading matches...", {
+      fontFamily: "Segoe UI, sans-serif",
+      fontSize: "12px",
+      color: HEX.PLATINUM_WHITE,
+      lineSpacing: 8,
+      wordWrap: { width: 390 },
+    });
+
+    // Right: Leaderboard
+    this.add.rectangle(1070, 345, 320, 470, COLORS.PANEL_BG, 0.94).setStrokeStyle(1, COLORS.METALLIC_SHADOW);
+    this.add.text(930, 128, "TOP HEROES", {
+      fontFamily: "Segoe UI, sans-serif",
+      fontSize: "16px",
+      fontStyle: "bold",
+      color: HEX.ENERGY_GLOW,
+    });
+    const boardText = this.add.text(930, 162, "Loading...", {
+      fontFamily: "Segoe UI, sans-serif",
+      fontSize: "12px",
+      color: HEX.PLATINUM_WHITE,
+      lineSpacing: 8,
+      wordWrap: { width: 280 },
+    });
+
+    const pid = localStorage.getItem("ben10_profile_id");
+    if (pid) {
+      api
+        .getPlayerProfile(pid)
+        .then(({ profile: p, transactions }) => {
+          if (!this.scene.isActive()) return;
+          const txLines = transactions
+            .slice(0, 8)
+            .map((t) => `${t.amount >= 0 ? "+" : ""}${t.amount} • ${t.reason}`)
+            .join("\n");
+          progText.setText(
+            `Hero: ${p.displayName}\nRank: ${p.rankTitle} (${p.xp} XP)\nOmnitrix Coins: ${p.coins}\nRecord: ${p.wins}W - ${p.losses}L - ${p.draws}D (${p.matchesPlayed} played)\nStreak: ${p.currentStreak} (Best: ${p.bestStreak})\n\nRECENT COIN LOG:\n${txLines || "No transactions yet"}`
+          );
+        })
+        .catch(() => {
+          if (this.scene.isActive()) progText.setText("Profile unavailable.");
+        });
+    } else {
+      progText.setText("Play or return to menu to initialize your Omnitrix profile.");
+    }
 
     api
       .getHistory()
       .then((matches) => {
+        if (!this.scene.isActive()) return;
         if (!matches.length) {
           listText.setText("No completed matches recorded yet.");
           return;
         }
-        listText.setColor(HEX.PLATINUM_WHITE).setText(
+        listText.setText(
           matches
-            .slice(0, 10)
-            .map(
-              (m) =>
-                `[${m.roomCode}] ${m.player1Name} (${m.player1Points}) vs ${m.player2Name} (${m.player2Points}) — ${
-                  m.draw ? "DRAW" : `Winner: ${m.winnerName}`
-                }`
-            )
+            .slice(0, 12)
+            .map((m) => {
+              const tag = m.mode || "DRAFT";
+              const summary = m.playersSummary || `${m.player1Name} vs ${m.player2Name}`;
+              const res = m.draw ? "DRAW" : `Winner: ${m.winnerName}`;
+              return `[${tag} • ${m.roomCode}] ${summary}\n  → ${res}`;
+            })
             .join("\n")
         );
       })
-      .catch((e) => listText.setColor(HEX.DANGER).setText(`Error: ${(e as Error).message}`));
+      .catch((e) => {
+        if (this.scene.isActive()) listText.setColor(HEX.DANGER).setText(`Error: ${(e as Error).message}`);
+      });
 
-    makeButton(this, 640, 625, 220, 44, "BACK TO MENU", () => this.scene.start("MenuScene"), true);
+    api
+      .getLeaderboard()
+      .then((leaders) => {
+        if (!this.scene.isActive()) return;
+        if (!leaders.length) {
+          boardText.setText("No players ranked yet.");
+          return;
+        }
+        boardText.setText(
+          leaders
+            .slice(0, 12)
+            .map((p, i) => `${i + 1}. ${p.displayName} (${p.wins}W, ${p.coins}c)`)
+            .join("\n")
+        );
+      })
+      .catch(() => {
+        if (this.scene.isActive()) boardText.setText("Leaderboard unavailable.");
+      });
+
+    makeButton(this, 640, 640, 220, 44, "BACK TO MENU", () => this.scene.start("MenuScene"), true);
   }
 }
 

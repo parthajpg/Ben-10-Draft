@@ -25,6 +25,7 @@ public class AuctionRoom {
     public static class PlayerSlot {
         public final String playerId;
         public final String playerToken;
+        public volatile String profileId;
         public volatile String displayName;
         public volatile boolean ready;
         public volatile boolean connected;

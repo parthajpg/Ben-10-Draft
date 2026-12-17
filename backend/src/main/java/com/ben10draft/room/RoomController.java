@@ -19,16 +19,18 @@ public class RoomController {
 
     public record CreateRoomRequest(
         @Size(max = 24) String displayName,
-        @Min(10) @Max(120) Integer turnTimeoutSeconds
+        @Min(10) @Max(120) Integer turnTimeoutSeconds,
+        @Size(max = 64) String profileId
     ) {}
 
-    public record JoinRoomRequest(@Size(max = 24) String displayName) {}
+    public record JoinRoomRequest(@Size(max = 24) String displayName, @Size(max = 64) String profileId) {}
 
     @PostMapping
     public Map<String, Object> createRoom(@RequestBody(required = false) CreateRoomRequest req) {
         String name = req != null ? req.displayName() : null;
         Integer timeout = req != null ? req.turnTimeoutSeconds() : null;
-        var creds = roomService.createRoom(name, timeout);
+        String profileId = req != null ? req.profileId() : null;
+        var creds = roomService.createRoom(name, timeout, profileId);
         return Map.of(
             "roomCode", creds.roomCode(),
             "matchId", creds.matchId(),
@@ -44,7 +46,8 @@ public class RoomController {
         @RequestBody(required = false) JoinRoomRequest req
     ) {
         String name = req != null ? req.displayName() : null;
-        var creds = roomService.joinRoom(roomCode, name);
+        String profileId = req != null ? req.profileId() : null;
+        var creds = roomService.joinRoom(roomCode, name, profileId);
         return Map.of(
             "roomCode", creds.roomCode(),
             "matchId", creds.matchId(),

@@ -15,7 +15,7 @@ public class AuctionController {
         this.auctionService = auctionService;
     }
 
-    public record NameRequest(@Size(max = 24) String displayName, Integer maxPlayers) {}
+    public record NameRequest(@Size(max = 24) String displayName, Integer maxPlayers, @Size(max = 64) String profileId) {}
 
     @GetMapping("/config")
     public AuctionConfigEntity getPublicConfig() {
@@ -25,7 +25,7 @@ public class AuctionController {
     @PostMapping("/rooms")
     public Map<String, Object> createRoom(@RequestBody(required = false) NameRequest req) {
         int maxPlayers = (req != null && req.maxPlayers() != null) ? req.maxPlayers() : 8;
-        var creds = auctionService.createRoom(req != null ? req.displayName() : null, maxPlayers);
+        var creds = auctionService.createRoom(req != null ? req.displayName() : null, maxPlayers, req != null ? req.profileId() : null);
         return Map.of(
             "roomCode", creds.roomCode(),
             "matchId", creds.matchId(),
@@ -37,7 +37,7 @@ public class AuctionController {
 
     @PostMapping("/rooms/{roomCode}/join")
     public Map<String, Object> joinRoom(@PathVariable String roomCode, @RequestBody(required = false) NameRequest req) {
-        var creds = auctionService.joinRoom(roomCode, req != null ? req.displayName() : null);
+        var creds = auctionService.joinRoom(roomCode, req != null ? req.displayName() : null, req != null ? req.profileId() : null);
         return Map.of(
             "roomCode", creds.roomCode(),
             "matchId", creds.matchId(),
