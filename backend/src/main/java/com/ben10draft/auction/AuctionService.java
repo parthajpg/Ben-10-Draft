@@ -460,8 +460,18 @@ public class AuctionService {
             }
 
             room.state = AuctionState.MATCH_COMPLETED;
-            persistResults(room);
-            historyService.recordAuctionMatch(room);
+            try {
+                persistResults(room);
+            } catch (Exception ex) {
+                org.slf4j.LoggerFactory.getLogger(AuctionService.class)
+                    .error("Failed to persist auction results for room {}", room.roomCode, ex);
+            }
+            try {
+                historyService.recordAuctionMatch(room);
+            } catch (Exception ex) {
+                org.slf4j.LoggerFactory.getLogger(AuctionService.class)
+                    .error("Failed to record auction match history for room {}", room.roomCode, ex);
+            }
             return room;
         }
     }

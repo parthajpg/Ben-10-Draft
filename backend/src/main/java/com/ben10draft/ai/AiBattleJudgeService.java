@@ -158,6 +158,13 @@ public class AiBattleJudgeService {
             } catch (Exception ex) {
                 lastErr = ex;
                 log.warn("AI judge attempt {} failed for {} vs {}: {}", attempt, alienA.name(), alienB.name(), ex.getMessage());
+                if (attempt == 1 && ex.getMessage() != null && ex.getMessage().contains("429")) {
+                    try {
+                        Thread.sleep(750L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
             }
         }
 

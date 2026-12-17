@@ -5,6 +5,8 @@ import com.ben10draft.auction.AuctionService;
 import com.ben10draft.auction.AuctionSlot;
 import com.ben10draft.common.ApiException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -18,6 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class AuctionWebSocketHandler extends TextWebSocketHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(AuctionWebSocketHandler.class);
 
     private record Binding(String roomCode, String playerId, String playerToken) {}
 
@@ -126,6 +130,9 @@ public class AuctionWebSocketHandler extends TextWebSocketHandler {
             CompletableFuture.runAsync(() -> {
                 AuctionRoom done = auctionService.evaluateAllMatchups(b.roomCode());
                 broadcast(done, "AUCTION_RESULTS_READY");
+            }).exceptionally(ex -> {
+                log.error("Failed to evaluate auction matchups for room {}", b.roomCode(), ex);
+                return null;
             });
         }
     }
