@@ -45,6 +45,7 @@ export function openStory3DTest(onClose?: () => void): void {
         </div>
       </div>
       <div style="display:flex;gap:10px;pointer-events:auto;">
+        <button id="s3d-transform-btn" style="background:#1c2d17;color:#C7FF52;border:2px solid #9BCB36;padding:8px 14px;font-weight:700;cursor:pointer;">TRANSFORM: CHROMASTONE (T)</button>
         <button id="s3d-slam-btn" style="background:#1c2d17;color:#C7FF52;border:2px solid #9BCB36;padding:8px 14px;font-weight:700;cursor:pointer;">OMNITRIX SLAM (E)</button>
         <button id="s3d-exit" style="background:#2b1515;color:#ff8a8a;border:2px solid #ef4444;padding:8px 14px;font-weight:700;cursor:pointer;">EXIT TO MENU</button>
       </div>
@@ -55,7 +56,7 @@ export function openStory3DTest(onClose?: () => void): void {
         BEN: "Whoa... that crater wasn't here yesterday. Better grab those Energy Orbs and reach the Plumber Gate!"
       </div>
       <div style="background:rgba(17,21,17,0.75);padding:5px 12px;color:#a3b19c;font-size:11px;border-radius:3px;">
-        Click viewport for Mouse Look (ESC to release) &nbsp;|&nbsp; <b>WASD</b>: Move &nbsp;|&nbsp; <b>Shift</b>: Sprint &nbsp;|&nbsp; <b>Space</b>: Jump &nbsp;|&nbsp; <b>E</b>: Omnitrix Slam
+        Click viewport for Mouse Look (ESC to release) &nbsp;|&nbsp; <b>WASD</b>: Move &nbsp;|&nbsp; <b>Shift</b>: Sprint &nbsp;|&nbsp; <b>Space</b>: Jump &nbsp;|&nbsp; <b>T</b>: Transform &nbsp;|&nbsp; <b>E</b>: Attack
       </div>
     </div>
   `;
@@ -67,6 +68,7 @@ export function openStory3DTest(onClose?: () => void): void {
   const hpVal = hud.querySelector("#s3d-hp-val") as HTMLElement;
   const enBar = hud.querySelector("#s3d-en-bar") as HTMLElement;
   const enVal = hud.querySelector("#s3d-en-val") as HTMLElement;
+  const transformBtn = hud.querySelector("#s3d-transform-btn") as HTMLButtonElement;
   const slamBtn = hud.querySelector("#s3d-slam-btn") as HTMLButtonElement;
   const exitBtn = hud.querySelector("#s3d-exit") as HTMLButtonElement;
 
@@ -136,19 +138,28 @@ export function openStory3DTest(onClose?: () => void): void {
   playerGroup.add(shockRing);
 
   let benModel: THREE.Object3D | null = null;
-  let mixer: THREE.AnimationMixer | null = null;
-  const actions: Record<string, THREE.AnimationAction> = {};
-  let currentActionName = "";
+  let chromaModel: THREE.Object3D | null = null;
+  let benMixer: THREE.AnimationMixer | null = null;
+  let chromaMixer: THREE.AnimationMixer | null = null;
+  const benActions: Record<string, THREE.AnimationAction> = {};
+  const chromaActions: Record<string, THREE.AnimationAction> = {};
+  let currentBenAction = "";
+  let currentChromaAction = "";
+  let isAlien = false;
   let slamTimer = 0;
   let shockTimer = 0;
 
   const switchAction = (name: string) => {
-    if (!mixer || currentActionName === name || !actions[name]) return;
+    const mixer = isAlien ? chromaMixer : benMixer;
+    const actions = isAlien ? chromaActions : benActions;
+    const current = isAlien ? currentChromaAction : currentBenAction;
+    if (!mixer || current === name || !actions[name]) return;
     const next = actions[name];
-    const prev = actions[currentActionName];
+    const prev = actions[current];
     next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
     if (prev) prev.crossFadeTo(next, 0.14, false);
-    currentActionName = name;
+    if (isAlien) currentChromaAction = name;
+    else currentBenAction = name;
   };
 
   const loader = new GLTFLoader();
@@ -160,16 +171,43 @@ export function openStory3DTest(onClose?: () => void): void {
       if ((c as THREE.Mesh).isMesh) c.castShadow = true;
     });
     playerGroup.add(benModel);
-    mixer = new THREE.AnimationMixer(benModel);
+    benMixer = new THREE.AnimationMixer(benModel);
     gltf.animations.forEach((clip) => {
-      const act = mixer!.clipAction(clip);
+      const act = benMixer!.clipAction(clip);
       if (clip.name === "Jump" || clip.name === "TransformSlam") {
         act.setLoop(THREE.LoopOnce, 1);
         act.clampWhenFinished = true;
       }
-      actions[clip.name] = act;
+      benActions[clip.name] = act;
     });
     switchAction("Idle");
+  });
+
+  // Load Chromastone Alien
+  loader.load("/models/chromastone.glb", (gltf) => {
+    chromaModel = gltf.scene;
+    chromaModel.rotation.x = Math.PI / 2;
+    chromaModel.updateMatrixWorld(true);
+    const box0 = new THREE.Box3().setFromObject(chromaModel);
+    const curH = Math.max(0.1, box0.max.y - box0.min.y);
+    chromaModel.scale.multiplyScalar(1.95 / curH);
+    chromaModel.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(chromaModel);
+    chromaModel.position.y -= box.min.y;
+    chromaModel.visible = false;
+    chromaModel.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+    });
+    playerGroup.add(chromaModel);
+    chromaMixer = new THREE.AnimationMixer(chromaModel);
+    gltf.animations.forEach((clip) => {
+      const act = chromaMixer!.clipAction(clip);
+      if (clip.name === "Jump" || clip.name === "EnergyBlast") {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+      }
+      chromaActions[clip.name] = act;
+    });
   });
 
   // Load Canyon Rocks (free Blender geometry)
@@ -254,6 +292,20 @@ export function openStory3DTest(onClose?: () => void): void {
     }
   };
 
+  const toggleTransform = () => {
+    if (gameOver || !benModel || !chromaModel) return;
+    isAlien = !isAlien;
+    benModel.visible = !isAlien;
+    chromaModel.visible = isAlien;
+    shockTimer = 0.55;
+    (shockRing.material as THREE.MeshBasicMaterial).color.setHex(isAlien ? 0xd946ef : 0xc7ff52);
+    transformBtn.textContent = isAlien ? "REVERT: BEN (T)" : "TRANSFORM: CHROMASTONE (T)";
+    slamBtn.textContent = isAlien ? "CRYSTAL BLAST (E)" : "OMNITRIX SLAM (E)";
+    subEl.textContent = isAlien ? "CHROMASTONE: Ultraviolet crystal power online!" : "BEN: Back to human form!";
+    switchAction("Idle");
+  };
+  transformBtn.addEventListener("click", toggleTransform);
+
   const triggerSlam = () => {
     if (gameOver || slamTimer > 0 || energy < 25) {
       if (energy < 25) subEl.textContent = "OMNITRIX: Low energy! Collect orbs or wait for recharge.";
@@ -262,19 +314,20 @@ export function openStory3DTest(onClose?: () => void): void {
     energy -= 25;
     slamTimer = 0.75;
     shockTimer = 0.55;
-    switchAction("TransformSlam");
-    subEl.textContent = "BEN: It's hero time! Omnitrix shockwave!";
-    // Blast nearby drones
+    (shockRing.material as THREE.MeshBasicMaterial).color.setHex(isAlien ? 0xe879f9 : 0xc7ff52);
+    switchAction(isAlien ? "EnergyBlast" : "TransformSlam");
+    subEl.textContent = isAlien ? "CHROMASTONE: Ultraviolet Energy Blast!" : "BEN: It's hero time! Omnitrix shockwave!";
+    const blastRadius = isAlien ? 8.0 : 5.5;
     let hits = 0;
     for (const d of drones) {
       if (!d.alive) continue;
-      if (d.mesh.position.distanceTo(playerGroup.position) < 5.5) {
+      if (d.mesh.position.distanceTo(playerGroup.position) < blastRadius) {
         d.alive = false;
         d.mesh.visible = false;
         hits++;
       }
     }
-    if (hits > 0) subEl.textContent = `OMNITRIX SLAM: Neutralized ${hits} Patrol Drone(s)!`;
+    if (hits > 0) subEl.textContent = `${isAlien ? "CHROMASTONE" : "OMNITRIX"}: Neutralized ${hits} Patrol Drone(s)!`;
     updateHud();
   };
   slamBtn.addEventListener("click", triggerSlam);
@@ -323,6 +376,7 @@ export function openStory3DTest(onClose?: () => void): void {
       switchAction("Jump");
     }
     if (k === "e") triggerSlam();
+    if (k === "t") toggleTransform();
   };
   const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
   const onResize = () => {
@@ -347,7 +401,8 @@ export function openStory3DTest(onClose?: () => void): void {
     const dt = Math.min(0.05, (now - prev) / 1000);
     prev = now;
 
-    if (mixer) mixer.update(dt);
+    if (benMixer) benMixer.update(dt);
+    if (chromaMixer) chromaMixer.update(dt);
     invulnTimer = Math.max(0, invulnTimer - dt);
     slamTimer = Math.max(0, slamTimer - dt);
 
@@ -364,7 +419,8 @@ export function openStory3DTest(onClose?: () => void): void {
 
       const moving = (mf !== 0 || mr !== 0) && slamTimer <= 0;
       const sprinting = moving && keys.has("shift");
-      const speed = sprinting ? 8.2 : 4.8;
+      const baseSpd = isAlien ? 6.2 : 4.8;
+      const speed = sprinting ? baseSpd * 1.65 : baseSpd;
 
       if (moving) {
         const fx = -Math.sin(camYaw);
