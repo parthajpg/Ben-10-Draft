@@ -10,7 +10,9 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",
-    "phaser": "^3.88.2"
+    "@types/three": "^0.187.0",
+    "phaser": "^3.88.2",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
