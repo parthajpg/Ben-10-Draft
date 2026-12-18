@@ -99,6 +99,7 @@ export class MenuScene extends Phaser.Scene {
     makeButton(this, 640, 512, 145, 42, "HISTORY", () => this.scene.start("HistoryScene"));
     makeButton(this, 795, 512, 145, 42, "HOW TO PLAY", () => this.scene.start("HowToPlayScene"));
     makeButton(this, 640, 570, 300, 40, "SETTINGS", () => this.scene.start("SettingsScene"));
+    makeButton(this, 640, 622, 320, 42, "OMNITRIX CLASH (3/4 TEST)", () => this.scene.start("ClashTestScene"), true);
 
     // Omnitrix / Clash Royale style Profile Icon + Banner (top-right)
     const profileBox = this.add
